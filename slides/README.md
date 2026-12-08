@@ -9,6 +9,7 @@ Apresentação do projeto **Manutenção preditiva e cadeia digital da OS**, com
   - `slides/*.html`, um arquivo por slide. As notas para quem apresenta estão no `<aside>` de cada slide.
 
   Esses arquivos permitem recriar ou alterar a apresentação.
+- **Plano de governança de IA:** [`plano-governanca-ia.md`](plano-governanca-ia.md) aplica o NIST AI RMF 1.0 (Govern, Map, Measure, Manage) e o NIST AI 600-1 ao projeto. Traz matriz RACI, 20 riscos ligados às atividades do fluxo, indicadores com critério de aceitação, controles, limites de cada agente e os portões entre as fases.
 
 ## Roteiro
 
