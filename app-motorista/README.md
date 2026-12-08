@@ -43,6 +43,17 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
 
 Requisito: **Node.js 22.5 ou mais novo**. Não precisa instalar nenhum pacote.
 
+### No Windows: clique duas vezes em `iniciar.bat`
+O `iniciar.bat` faz tudo sozinho:
+1. Confere se o Node.js está instalado e na versão certa. Se não estiver, abre o site para baixar.
+2. Na primeira vez, pede o PIN do painel e o guarda em `pin-painel.txt`. Para trocar o PIN, apague esse arquivo. Use só números e letras.
+3. Mostra os endereços para os celulares do mesmo Wi-Fi.
+4. Abre o painel no navegador e inicia o servidor. Para desligar, feche a janela.
+
+Na primeira vez, o Windows pode perguntar se o Node.js pode usar a rede. Permita em **redes privadas** para os celulares conseguirem acessar.
+
+### Pelo terminal (Windows, Mac ou Linux)
+
 ```bash
 cd app-motorista
 ```
