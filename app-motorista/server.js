@@ -414,7 +414,7 @@ function iniciar(porta = PORT) {
   return new Promise((resolve) => servidor.listen(porta, () => resolve(servidor)));
 }
 
-if (require.main === module) {
+if (process.env.DISABLE_AUTOSTART !== '1') {
   iniciar().then((s) => {
     const protocolo = s instanceof https.Server ? 'https' : 'http';
     console.log(`Relato de defeito rodando em ${protocolo}://localhost:${s.address().port}`);

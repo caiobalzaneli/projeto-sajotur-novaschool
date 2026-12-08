@@ -8,6 +8,7 @@ const path = require('node:path');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relatos-'));
 process.env.DATA_DIR = dir;
 process.env.PAINEL_PIN = '4321';
+process.env.DISABLE_AUTOSTART = '1';
 const { iniciar } = require('../server');
 
 let servidor;
