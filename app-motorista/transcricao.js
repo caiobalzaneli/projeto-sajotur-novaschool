@@ -85,9 +85,10 @@ function criarTranscricao({ db, mediaDir, recalcularCompleto }) {
       }
     });
 
-    // Áudios que chegaram enquanto a transcrição estava desligada ou indisponível.
+    // Áudios que chegaram enquanto a transcrição estava desligada ou indisponível,
+    // e os que deram erro antes (por exemplo, por uma versão incompatível já corrigida): tenta de novo.
     for (const { id } of db.prepare(
-      "SELECT id FROM relatos WHERE audio IS NOT NULL AND (transcricao_status IS NULL OR transcricao_status = 'pendente') ORDER BY recebido_em"
+      "SELECT id FROM relatos WHERE audio IS NOT NULL AND (transcricao_status IS NULL OR transcricao_status IN ('pendente', 'erro')) ORDER BY recebido_em"
     ).all()) {
       marcar.run('pendente', null, id);
       fila.push(id);
