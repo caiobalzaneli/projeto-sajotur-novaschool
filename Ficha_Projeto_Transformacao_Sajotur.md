@@ -90,9 +90,8 @@ flowchart TD
   X1 --> H3
   D2 -- Sim --> H3[H3 Reparo · Mecânico]
   H3 --> H4[H4 Chefe aprova o fechamento · assinatura digital]
-  H4 --> R2[R2 Fecha a OS no Auto.Sky · Automação]
-  R2 --> H9
-  R2 --> L1[L1 Aprender · realimenta P1 e P2]
+  H4 --> H10[H10 Auxiliar fecha a OS no Auto.Sky · Administrativo]
+  H10 --> L1[L1 Aprender · realimenta P1 e P2]
   L1 --> E2((Carro liberado))
 
   P1 --> P2[P2 Prever demanda de peças · IA preditiva]
@@ -131,7 +130,7 @@ flowchart TD
 | X1 | Compra urgente | Escalonar / Executar | 🔴 Exceção (agente + comprador) | Almoxarifado e Compras |
 | H3 | Reparo | Executar | 🟢 Papel humano | Oficina |
 | H4 | Aprova o fechamento (assinatura digital) | Revisar / Aprovar | 🟢 Papel humano | Oficina |
-| R2 | Fecha a OS no Auto.Sky | Concluir | 🔵 Automação | Sistemas e IA |
+| H10 | Fecha a OS no Auto.Sky, após a assinatura digital do chefe | Concluir | 🟢 Papel humano | Administrativo |
 | H9 | Revisa exceções e qualidade dos dados | Validar / Monitorar | 🟢 Papel humano | Administrativo |
 | L1 | Aprender (realimenta P1 e P2) | Aprender | 🔵 Automação | Sistemas e IA |
 | P2 | Prever demanda de peças | Prever | 🟪 IA preditiva | Sistemas e IA |
@@ -147,7 +146,7 @@ flowchart TD
 | **Caio (chefe de manutenção)** | Dono do processo: indicadores, lista de defeitos simples, resposta pelas decisões dos agentes perante o Diretor de Operações. Também desenvolve o app do motorista. | Novo papel |
 | **Chefe de oficina** | Responsável operacional por A1, A2 e H1; aprova OS (H1) e fechamento (H4); define a lista de defeitos simples | Assinatura passa a ser digital |
 | **Mecânico** | Diagnóstico (H2) e reparo (H3); confirma a peça | Sai a requisição em papel |
-| **Auxiliar administrativo** | H9: exceções, qualidade dos dados, login e acompanhamento da sessão do agente no Auto.Sky | Deixa de digitar e fechar OS |
+| **Auxiliar administrativo** | H9: exceções, qualidade dos dados, login e acompanhamento da sessão do agente no Auto.Sky. H10: fecha a OS no Auto.Sky depois da assinatura digital do chefe | Deixa de digitar a OS; continua fechando, agora com assinatura digital |
 | **Almoxarifado** | Entrega a peça já vinculada à OS | Sai o lançamento tardio |
 | **Comprador / Suprimentos** | Aprova reposições fora do limite (H5) e compras urgentes acima do limite (X1); define os limites de A3 e X1 | Passa a tratar exceções |
 | **Motorista** | Relata o defeito por voz no app (G1) | Sai o papel na garagem |
@@ -279,3 +278,4 @@ Nenhum benefício financeiro além das metas da candidata A foi quantificado. O 
 - Novo papel do auxiliar administrativo: H9.
 - Canal do motorista: app próprio, desenvolvido internamente pelo Caio com Claude Code.
 - Implantação em quatro fases.
+- Sem fechamento autônomo da OS: a etapa R2 (automação) foi excluída; o auxiliar administrativo fecha a OS no Auto.Sky (H10) depois da assinatura digital do chefe (H4).
