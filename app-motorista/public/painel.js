@@ -14,6 +14,7 @@ const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
 })();
 let categorias = {};
 let tiposVeiculo = {};
+let autosky = { ligado: false, areas: [] }; // lançamento da OS pelo robô (vem nos indicadores)
 
 function dataHora(iso) {
   return iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
@@ -83,6 +84,17 @@ async function carregarIndicadores() {
   };
   avisoIA.textContent = avisosIA[i.analise] || '';
   avisoIA.hidden = !avisosIA[i.analise];
+  autosky = i.autosky || { ligado: false, areas: [] };
+  const avisoAS = $('#aviso-autosky');
+  avisoAS.textContent = autosky.erroConfig
+    ? `Lançamento no Auto.Sky desligado: ${autosky.erroConfig}`
+    : autosky.situacao === 'sem_playwright'
+      ? 'O robô do Auto.Sky não está instalado. Feche o servidor e rode o iniciar.bat de novo.'
+      : autosky.ligado && !autosky.leTela
+        ? 'O robô do Auto.Sky não consegue ler a tela (sem a chave do OpenRouter): ele preenche a OS e para antes do Gravar.'
+        : '';
+  avisoAS.hidden = !avisoAS.textContent;
+  $('#btn-autosky').hidden = !autosky.ligado;
   $('#indicadores').replaceChildren(...cartoes.map(([valor, rotulo]) => {
     const div = Object.assign(document.createElement('div'), { className: 'indicador' });
     div.append(Object.assign(document.createElement('b'), { textContent: valor }), Object.assign(document.createElement('span'), { textContent: rotulo }));
@@ -141,6 +153,7 @@ function montarRelato(r) {
   }
 
   montarAnalise($('.analise', no), r);
+  montarLancamento($('.lancar-os', no), r);
 
   const form = $('.acoes', no);
   form.status.value = r.status;
@@ -293,6 +306,114 @@ function montarAnalise(caixa, r) {
   caixa.hidden = partes.length === 0;
 }
 
+// Lançamento da OS no Auto.Sky pelo robô: aprovação (Área, Reclamação, Observações) e acompanhamento.
+const SITUACAO_LANCAMENTO = {
+  fila: 'Aprovada. Na fila do robô para lançar no Auto.Sky…',
+  lancando: 'O robô está preenchendo a OS no Auto.Sky. Não mexa na janela do Auto.Sky até terminar.',
+};
+
+function botao(texto, classe, acao) {
+  const b = elemento('button', texto, classe);
+  b.type = 'button';
+  b.addEventListener('click', acao);
+  return b;
+}
+
+async function acaoLancamento(caminho, corpo, msg) {
+  msg.hidden = true;
+  try {
+    await api(caminho, { method: 'POST', body: corpo || {} });
+    await atualizar();
+  } catch (erro) {
+    msg.textContent = erro.message;
+    msg.hidden = false;
+  }
+}
+
+function linksPrints(prints) {
+  const div = elemento('div', undefined, 'prints-os');
+  prints.forEach((nome, i) => {
+    const a = elemento('a', `print ${i + 1}`);
+    a.href = `/midia/${encodeURIComponent(nome)}`;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    div.append(a);
+  });
+  if (prints.length) div.prepend(elemento('span', 'Telas do Auto.Sky: '));
+  return div;
+}
+
+function formularioAprovacao(r, deNovo, msg) {
+  const l = r.lancamento;
+  const base = l.aprovado || l.rascunho;
+  const form = elemento('form', undefined, 'form-lancar');
+  const area = elemento('select');
+  area.name = 'area';
+  area.append(...autosky.areas.map((a) => Object.assign(elemento('option', a), { value: a })));
+  area.value = autosky.areas.includes(base.area) ? base.area : autosky.areas[0];
+  const reclamacao = Object.assign(elemento('textarea'), { name: 'reclamacao', rows: 4, maxLength: 2000, required: true });
+  reclamacao.value = base.reclamacao || '';
+  const obs = Object.assign(elemento('textarea'), { name: 'observacoes', rows: 3, maxLength: 2000 });
+  obs.value = base.observacoes || '';
+  const rotulo = (texto, campo) => { const lb = elemento('label', texto); lb.append(campo); return lb; };
+  const fixo = elemento('p', 'Garagem, Responsável e Tipo de Manutenção (Corretiva) são preenchidos pelo robô. O Odômetro vem da frota no Auto.Sky. Acentos e símbolos são tirados ao digitar.', 'dica');
+  const enviar = elemento('button', deNovo ? 'Lançar de novo no Auto.Sky' : 'Aprovar e lançar no Auto.Sky', 'botao principal');
+  enviar.type = 'submit';
+  form.append(rotulo('Área', area), rotulo('Reclamação', reclamacao), rotulo('Observações', obs), fixo, enviar);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    enviar.disabled = true;
+    acaoLancamento(`/api/painel/relatos/${r.id}/autosky`, { area: area.value, reclamacao: reclamacao.value, observacoes: obs.value, deNovo }, msg)
+      .finally(() => { enviar.disabled = false; });
+  });
+  return form;
+}
+
+function montarLancamento(caixa, r) {
+  const l = r.lancamento || {};
+  const partes = [];
+  const msg = elemento('p', '', 'erro');
+  msg.setAttribute('role', 'alert');
+  msg.hidden = true;
+
+  if (l.status === 'lancada') {
+    partes.push(elemento('p', `OS Nº ${l.numero} lançada no Auto.Sky em ${dataHora(l.lancado_em)}.`, 'ok-os'));
+    if (l.prints?.length) partes.push(linksPrints(l.prints));
+  } else if (SITUACAO_LANCAMENTO[l.status]) {
+    partes.push(elemento('p', SITUACAO_LANCAMENTO[l.status], 'situacao-ia'));
+  } else if (l.status === 'conferir' || l.status === 'erro') {
+    partes.push(elemento('p', l.erro || '', l.status === 'erro' ? 'alerta-ia' : 'aviso-os'));
+    if (l.prints?.length) partes.push(linksPrints(l.prints));
+    // Gravou (ou conferiu e gravou) no Auto.Sky: registra o número.
+    const confirmar = elemento('form', undefined, 'confirmar-os');
+    const numero = Object.assign(elemento('input'), { name: 'numero', maxLength: 30, inputMode: 'numeric', placeholder: 'Nº da OS' });
+    numero.value = l.numero || '';
+    const ok = elemento('button', 'Confirmar: OS gravada', 'botao principal');
+    ok.type = 'submit';
+    confirmar.append(numero, ok);
+    confirmar.addEventListener('submit', (e) => {
+      e.preventDefault();
+      acaoLancamento(`/api/painel/relatos/${r.id}/autosky/confirmar`, { numero: numero.value }, msg);
+    });
+    partes.push(confirmar);
+    if (l.rascunho) {
+      const deNovo = elemento('details');
+      deNovo.append(elemento('summary', 'A OS não foi gravada: lançar de novo'), formularioAprovacao(r, true, msg));
+      partes.push(deNovo);
+    }
+    partes.push(botao('Desistir do robô (registrar a OS à mão)', 'link', () => acaoLancamento(`/api/painel/relatos/${r.id}/autosky/cancelar`, null, msg)));
+  } else if (autosky.ligado && l.rascunho) {
+    const abrir = elemento('details');
+    abrir.append(elemento('summary', 'Revisar e lançar a OS no Auto.Sky'), formularioAprovacao(r, false, msg));
+    partes.push(abrir);
+  }
+
+  if (partes.length) partes.unshift(elemento('h3', 'OS no Auto.Sky'));
+  partes.push(msg);
+  caixa.replaceChildren(...partes);
+  caixa.hidden = partes.length === 1;
+}
+
 async function atualizar() {
   const filtro = $('#filtro').value;
   const [lista] = await Promise.all([
@@ -300,6 +421,11 @@ async function atualizar() {
     carregarIndicadores(),
   ]);
   $('#relatos').replaceChildren(...lista.map(montarRelato));
+  // Enquanto o robô trabalha, acompanha mais de perto.
+  clearTimeout(atualizar.rapido);
+  if (lista.some((r) => ['fila', 'lancando'].includes(r.lancamento?.status))) {
+    atualizar.rapido = setTimeout(() => { if (!document.activeElement?.closest('.lancar-os, .acoes')) atualizar().catch(() => {}); }, 4000);
+  }
   $('#vazio').hidden = lista.length > 0;
 }
 
@@ -331,12 +457,20 @@ $('#btn-sair').addEventListener('click', async () => {
 });
 $('#filtro').addEventListener('change', () => atualizar().catch(() => {}));
 $('#btn-atualizar').addEventListener('click', () => atualizar().catch(() => {}));
+$('#btn-autosky').addEventListener('click', async () => {
+  try {
+    await api('/api/painel/autosky/abrir', { method: 'POST' });
+    alert('Janela do Auto.Sky do robô aberta neste computador. Faça o login, abra Ordem de Serviço no SIGA e deixe a janela nessa tela.');
+  } catch (erro) {
+    alert(erro.message);
+  }
+});
 
 // Atualiza sozinho a cada 20 segundos (para mostrar as transcrições e a análise), sem atrapalhar quem está editando um relato.
 setInterval(() => {
   const tocando = [...document.querySelectorAll('#relatos audio')].some((a) => !a.paused);
   const aberto = document.querySelector('#relatos details[open]');
-  if (!$('#tela-painel').hidden && !tocando && !aberto && !document.activeElement?.closest('.acoes')) atualizar().catch(() => {});
+  if (!$('#tela-painel').hidden && !tocando && !aberto && !document.activeElement?.closest('.acoes, .lancar-os')) atualizar().catch(() => {});
 }, 20000);
 
 entrarNoPainel().catch(() => mostrar('tela-login'));

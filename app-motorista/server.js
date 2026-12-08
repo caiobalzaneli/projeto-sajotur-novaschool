@@ -12,6 +12,7 @@ const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { criarTranscricao } = require('./transcricao');
 const { criarAnalise } = require('./analise');
+const { criarAutosky } = require('./autosky');
 const { obterCertificado, ipsLocais } = require('./certificado');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -260,6 +261,14 @@ const transcricao = criarTranscricao({
   },
 });
 analise = criarAnalise({ db, categorias, veiculos, transcricao });
+// Lançamento da OS no Auto.Sky pelo robô, depois da aprovação no painel (config/autosky.json, fora do Git).
+const autosky = criarAutosky({
+  db,
+  categorias,
+  mediaDir: MEDIA_DIR,
+  arquivoConfig: path.resolve(CONFIG_DIR, process.env.AUTOSKY_CONFIG || 'autosky.json'),
+  perfilDir: path.resolve(process.env.AUTOSKY_PERFIL || path.join(__dirname, 'autosky-perfil')),
+});
 
 function receberRelato(corpo) {
   const id = String(corpo.id || '');
@@ -401,7 +410,21 @@ function relatoParaPainel(r) {
   }));
   let resultado = null;
   try { resultado = r.analise ? JSON.parse(r.analise) : null; } catch { resultado = null; }
-  return { ...r, analise: resultado, rodadas };
+  let prints = [];
+  try { prints = r.os_lancamento_prints ? JSON.parse(r.os_lancamento_prints) : []; } catch { prints = []; }
+  let aprovado = null;
+  try { aprovado = r.os_lancamento ? JSON.parse(r.os_lancamento) : null; } catch { aprovado = null; }
+  const lancamento = {
+    status: r.os_lancamento_status,
+    erro: r.os_lancamento_erro,
+    numero: r.os_lancamento_numero,
+    prints,
+    aprovado,
+    aprovado_em: r.os_aprovado_em,
+    lancado_em: r.os_lancado_em,
+    rascunho: autosky.ligado && r.status !== 'os_aberta' && r.status !== 'descartado' ? autosky.rascunho(r) : null,
+  };
+  return { ...r, os_lancamento: undefined, os_lancamento_prints: undefined, analise: resultado, rodadas, lancamento };
 }
 
 function atualizarRelato(id, corpo) {
@@ -452,6 +475,7 @@ function indicadores() {
     aguardandoMotorista: linhas.filter((l) => l.analise_status === 'perguntas').length,
     prontosParaOS: linhas.filter((l) => l.analise_status === 'completa').length,
     divergencias: linhas.filter((l) => l.analise && JSON.parse(l.analise).coerente === false).length,
+    autosky: autosky.info(),
   };
 }
 
@@ -594,6 +618,16 @@ async function rotear(req, res) {
       return enviarJson(res, 202, { ok: true });
     }
 
+    // Lançamento no Auto.Sky: aprovar (põe na fila do robô), confirmar o nº depois da conferência, cancelar.
+    const mo = rota.match(/^\/api\/painel\/relatos\/([0-9a-f-]{36})\/autosky(?:\/(confirmar|cancelar))?$/i);
+    if (mo && metodo === 'POST') {
+      const corpo = await lerCorpo(req);
+      if (!mo[2]) return enviarJson(res, 202, autosky.aprovar(mo[1], corpo));
+      if (mo[2] === 'confirmar') return enviarJson(res, 200, autosky.confirmar(mo[1], corpo.numero));
+      return enviarJson(res, 200, autosky.cancelar(mo[1]));
+    }
+    if (rota === '/api/painel/autosky/abrir' && metodo === 'POST') return enviarJson(res, 200, await autosky.abrirJanela());
+
     if (rota === '/api/painel/indicadores' && metodo === 'GET') return enviarJson(res, 200, indicadores());
 
     if (rota === '/api/painel/relatos.csv' && metodo === 'GET') {
@@ -678,9 +712,11 @@ function iniciar(porta = PORT) {
   servidor.certificado = certificado;
   transcricao.iniciar();
   analise.iniciar();
+  autosky.iniciar();
   servidor.on('close', () => {
     transcricao.parar();
     analise.parar();
+    autosky.parar();
   });
   return new Promise((resolve, reject) => {
     servidor.once('error', reject);

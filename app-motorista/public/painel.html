@@ -34,6 +34,7 @@
       <div id="indicadores" class="indicadores"></div>
       <p id="aviso-transcricao" class="aviso-transcricao" hidden></p>
       <p id="aviso-analise" class="aviso-transcricao" hidden></p>
+      <p id="aviso-autosky" class="aviso-transcricao" hidden></p>
 
       <div class="barra">
         <label>Mostrar
@@ -47,6 +48,7 @@
         </label>
         <button id="btn-atualizar" class="botao secundario">Atualizar</button>
         <a href="/api/painel/relatos.csv" class="botao secundario">Exportar para Excel (CSV)</a>
+        <button id="btn-autosky" class="botao secundario" hidden title="Abre a janela do Auto.Sky usada pelo robô, para fazer o login">Abrir Auto.Sky do robô</button>
       </div>
 
       <div id="relatos" class="relatos"></div>
@@ -66,6 +68,7 @@
       <p class="transcricao" hidden></p>
       <a class="foto" target="_blank" rel="noopener" hidden><img alt="Foto do defeito" loading="lazy"></a>
       <section class="analise" hidden></section>
+      <section class="lancar-os" hidden></section>
       <form class="acoes">
         <label>Situação
           <select name="status">

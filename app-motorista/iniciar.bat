@@ -21,6 +21,11 @@ set "ANALISE_WEBHOOK="
 rem Se o webhook do n8n usar autenticacao por cabecalho (Header Auth), escreva o segredo abaixo.
 rem O servidor manda "Authorization: Bearer <segredo>".
 set "ANALISE_WEBHOOK_TOKEN="
+
+rem Robo que lanca a OS no Auto.Sky depois da aprovacao no painel. Fica ligado quando existe
+rem o arquivo config\autosky.json (copie de config\autosky.exemplo.json; veja o README).
+rem A IA abaixo le os prints da tela do Auto.Sky para conferir o preenchimento (precisa ver imagens).
+set "AUTOSKY_MODELO_VISAO=google/gemini-2.5-flash"
 rem =========================
 
 
@@ -124,6 +129,22 @@ if errorlevel 1 (
 echo  Transcricao de audio: ativa, rodando neste computador.
 
 :enderecos
+
+rem 3b. Robo do Auto.Sky (so com config\autosky.json): instala o Playwright na primeira vez.
+rem Ele usa o Microsoft Edge ja instalado no Windows, sem baixar outro navegador.
+if not exist config\autosky.json goto :fim_autosky
+node -e "require('playwright')" >nul 2>nul
+if not errorlevel 1 goto :autosky_ok
+echo  Instalando o robo do Auto.Sky. Isso acontece so na primeira vez...
+set "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1"
+call npm install --no-save --no-audit --no-fund playwright@1
+if errorlevel 1 (
+  echo  [AVISO] Nao foi possivel instalar o robo do Auto.Sky. A OS continua sendo registrada a mao.
+  goto :fim_autosky
+)
+:autosky_ok
+echo  Robo do Auto.Sky: ligado. No painel, use "Abrir Auto.Sky do robo" para fazer o login.
+:fim_autosky
 
 rem 4. Endereco para os celulares
 set "PORTA=%PORT%"
