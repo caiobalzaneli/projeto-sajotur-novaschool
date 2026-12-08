@@ -1,5 +1,7 @@
 # Análise do relato pela IA, via n8n
 
+> **O caminho principal agora é o servidor chamar o OpenRouter direto, sem o n8n.** Veja a seção "Análise do relato pela IA (OpenRouter)" no README do app. Use o n8n só se quiser montar o fluxo da IA por lá. Com `ANALISE_WEBHOOK` preenchido, o servidor usa o n8n no lugar do OpenRouter direto.
+
 O servidor do app **não fala direto com nenhuma IA**. Quando chega um relato, ou quando o motorista responde às perguntas, ele chama um **webhook do n8n**. O fluxo do n8n usa a IA que você escolher e devolve a análise.
 
 O que acontece com cada relato:
@@ -15,9 +17,36 @@ O que acontece com cada relato:
 
 Sem webhook configurado, ou com o n8n fora do ar, o app funciona como antes, só sem as perguntas. Relatos sem análise são tentados de novo a cada 2 minutos, se forem dos últimos 3 dias e ainda estiverem abertos.
 
-## Fluxo pronto: OpenAI (o escolhido)
+## Fluxo pronto: OpenRouter (o escolhido)
 
-O arquivo `fluxo-analise-openai.json` é um fluxo de 3 nós: **Webhook → HTTP Request para a OpenAI → Responder ao webhook**. Ele usa a "saída estruturada" da OpenAI, com `response_format: json_schema` e `strict: true`, para a resposta vir sempre no formato que o app espera.
+O arquivo `fluxo-analise-openrouter.json` é um fluxo de 3 nós: **Webhook → HTTP Request para o OpenRouter → Responder ao webhook**. O OpenRouter dá acesso, com uma chave só, a modelos de várias empresas (OpenAI, Anthropic, Google, Meta, Qwen...). Para trocar de modelo, basta mudar o nome no fluxo.
+
+O fluxo pede a "saída estruturada" (`response_format: json_schema`, `strict: true`) para a resposta vir sempre no formato que o app espera. Também usa `provider.require_parameters: true`, para o OpenRouter só mandar o pedido a provedores que aceitam esse formato.
+
+> O fluxo foi montado no formato de exportação do n8n, mas **ainda não foi importado num n8n de verdade**. Se algum nó vier com erro, confira os campos com a tabela "O que o webhook recebe" abaixo.
+
+1. **Crie uma chave** em https://openrouter.ai → Keys e coloque crédito na conta (Credits).
+2. **No n8n:** Credentials → New → **Header Auth**, com:
+   - nome `Authorization`;
+   - valor `Bearer <sua-chave-do-openrouter>`.
+
+   A chave fica no n8n, não no app nem no GitHub.
+3. **Importe o fluxo:** Workflows → Import from File → `fluxo-analise-openrouter.json`.
+4. **No nó "OpenRouter":**
+   - em Credential, escolha a credencial criada;
+   - no corpo (JSON), troque o modelo `openai/gpt-4o-mini` se quiser outro. Escolha em https://openrouter.ai/models um modelo que aceite **structured outputs**. Modelos maiores fazem perguntas melhores e custam mais por relato.
+5. **Ative o fluxo** (Active) e copie a **Production URL** do nó "Relato chegou", por exemplo `http://localhost:5678/webhook/relato-defeito`.
+6. **No `iniciar.bat`:** cole o endereço na linha `set "ANALISE_WEBHOOK="` e reinicie o servidor.
+
+**Teste:** mande um relato com o tipo "Freio", sem dizer qual roda. Em segundos, depois da transcrição do áudio, o celular deve mostrar a pergunta, e o painel, a análise.
+
+**Custo:** cada relato gera de 1 a 5 chamadas, uma por rodada, com o texto do relato e as instruções (cerca de 2 a 4 mil tokens por chamada). O preço de cada modelo aparece na página dele no OpenRouter. Acompanhe o gasto em openrouter.ai → Activity e defina um limite na chave, se quiser.
+
+**LGPD:** o texto do relato vai para o OpenRouter e para a empresa dona do modelo, fora da empresa. Não vão nome, matrícula, áudio nem foto. Mesmo assim, inclua isso no parecer do jurídico ou do DPO (questão 13). Em openrouter.ai → Settings → Privacy, dá para bloquear provedores que guardam ou usam os dados para treinar modelos.
+
+## Alternativa: OpenAI direto
+
+O arquivo `fluxo-analise-openai.json` faz o mesmo chamando a OpenAI direto, com uma chave da OpenAI: **Webhook → HTTP Request para a OpenAI → Responder ao webhook**. Ele usa a "saída estruturada" da OpenAI, com `response_format: json_schema` e `strict: true`, para a resposta vir sempre no formato que o app espera.
 
 > O fluxo foi montado no formato de exportação do n8n, mas **ainda não foi importado num n8n de verdade**. Se algum nó vier com erro, confira os campos com a tabela "O que o webhook recebe" abaixo.
 

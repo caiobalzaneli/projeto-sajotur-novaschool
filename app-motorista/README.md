@@ -7,12 +7,12 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
 - Web app instalável (PWA): abre pelo navegador e pode ser fixado na tela inicial, sem loja de aplicativos.
 - Servidor local, com dados num arquivo SQLite na rede da empresa.
 - **Transcrição dos áudios com Whisper local** (acrescentada em 08/12/2026): o áudio vira texto no próprio computador do servidor, sem sair da empresa.
-- **Análise do relato pela IA, via webhook do n8n** (acrescentada em 08/12/2026). A IA, como mecânico chefe:
+- **Análise do relato pela IA, pela API do OpenRouter** (acrescentada em 08/12/2026). A IA, como mecânico chefe:
   - confere se o relato bate com o tipo de defeito marcado;
   - analisa o defeito;
   - pergunta ao motorista o que falta para a OS completa (qual roda, qual poltrona...), em rodadas, até ter tudo.
 
-  A IA é escolhida no n8n. A escolhida é a **OpenAI**, e há também um fluxo alternativo com o Ollama local. Veja [`n8n/README.md`](n8n/README.md).
+  O servidor chama o OpenRouter direto, sem o n8n. Um fluxo do n8n continua possível como alternativa: veja [`n8n/README.md`](n8n/README.md).
 - O agente A1 (pré-OS automática no Auto.Sky) fica para uma próxima versão.
 
 ## O que o app faz
@@ -72,13 +72,18 @@ node importar-frota.js caminho\do\frota.CSV
 ## Logotipo da empresa (fora do Git)
 O logotipo **não fica no repositório**. Para mostrá-lo no cabeçalho do app e do painel, salve o arquivo como `app-motorista/marca/logo.png`, de preferência em branco com fundo transparente. Sem esse arquivo, o cabeçalho mostra só o título. A pasta `marca/` é ignorada pelo Git.
 
-## Análise do relato pela IA (n8n)
-- **Configuração:** cole o endereço do webhook do n8n na linha `set "ANALISE_WEBHOOK="` do `iniciar.bat`. O passo a passo, com o fluxo pronto para a OpenAI, está em [`n8n/README.md`](n8n/README.md).
+## Análise do relato pela IA (OpenRouter)
+- **Configuração:**
+  1. Crie uma chave em https://openrouter.ai, em Keys, e coloque crédito na conta, em Credits.
+  2. Na primeira vez, o `iniciar.bat` pede a chave e a guarda em `chave-openrouter.txt`. Esse arquivo não vai para o GitHub. Para trocar a chave, apague o arquivo e rode o `iniciar.bat` de novo.
+  3. Para usar sem a IA, aperte Enter quando o `iniciar.bat` pedir a chave.
+- **Modelo:** fica na linha `set "ANALISE_MODELO=openai/gpt-4o-mini"` do `iniciar.bat`. Escolha em https://openrouter.ai/models um modelo que aceite **structured outputs**. Modelos maiores fazem perguntas melhores e custam mais.
+- **Alternativa com o n8n:** preencha `ANALISE_WEBHOOK` no `iniciar.bat`. Com o webhook preenchido, o servidor usa o n8n no lugar do OpenRouter direto. Veja [`n8n/README.md`](n8n/README.md).
 - **Ordem:** a análise espera a transcrição do áudio terminar. Por isso, a pergunta pode levar um ou dois minutos para chegar ao celular.
-- **O que vai para o n8n e a OpenAI:** só texto. Não vão o áudio, a foto, o nome nem a matrícula. O texto do relato sai da empresa, então vale incluir isso no parecer de LGPD (questão 13).
+- **O que vai para o OpenRouter:** só texto. Não vão o áudio, a foto, o nome nem a matrícula. O texto do relato sai da empresa, então vale incluir isso no parecer de LGPD (questão 13).
 - **Limite de perguntas:** até 3 perguntas por rodada, em até 5 rodadas (`ANALISE_MAX_RODADAS`). Na última rodada, a IA não pergunta mais e lista o que ficou faltando.
 - **É uma ajuda, não uma decisão:** o chefe de oficina confere a análise antes de abrir a OS, principalmente em itens de segurança.
-- **Sem n8n:** sem o webhook ou com o n8n fora do ar, os relatos chegam normalmente. O painel mostra um aviso amarelo, e os relatos sem análise são tentados de novo a cada 2 minutos.
+- **Sem IA:** sem a chave, sem crédito ou sem internet, os relatos chegam normalmente. O painel mostra um aviso amarelo, e os relatos sem análise são tentados de novo a cada 2 minutos.
 
 ## Transcrição dos áudios (Whisper local)
 - O `transcrever.py` usa o **faster-whisper**, uma versão leve do Whisper, que é de código aberto e gratuito. O servidor manda os áudios para ele **um de cada vez**.
@@ -100,7 +105,7 @@ Requisitos: **Python 3.10 ou mais novo** e `pip install faster-whisper`. O `inic
 
 ## Como rodar
 
-Requisito: **Node.js 22.5 ou mais novo**. Não precisa instalar nenhum pacote. O n8n, que é opcional, roda à parte.
+Requisito: **Node.js 22.5 ou mais novo**. Não precisa instalar nenhum pacote.
 
 ### No Windows: clique duas vezes em `iniciar.bat`
 O `iniciar.bat` faz tudo sozinho:
@@ -137,11 +142,13 @@ Variáveis opcionais:
 | `PYTHON` | Caminho do Python usado na transcrição | `python` no Windows, `python3` nos outros |
 | `WHISPER_MODELO` | Modelo de voz: `base` (mais rápido), `small` ou `medium` (mais preciso e mais lento) | `small` |
 | `TRANSCRICAO` | `off` desliga a transcrição | ligada |
-| `ANALISE_WEBHOOK` | Endereço do webhook do n8n que faz a análise pela IA (vazio = sem análise) | — |
+| `OPENROUTER_API_KEY` | Chave da API do OpenRouter para a análise pela IA. O `iniciar.bat` lê de `chave-openrouter.txt` | — |
+| `ANALISE_MODELO` | Modelo do OpenRouter usado na análise | `openai/gpt-4o-mini` |
+| `ANALISE_WEBHOOK` | Endereço do webhook do n8n. Se preenchido, é usado no lugar do OpenRouter direto | — |
 | `ANALISE_WEBHOOK_TOKEN` | Segredo enviado como `Authorization: Bearer ...` ao webhook | — |
 | `ANALISE_MAX_RODADAS` | Máximo de rodadas de perguntas ao motorista | `5` |
-| `ANALISE_TEMPO_LIMITE` | Quanto tempo esperar a resposta do n8n, em segundos | `300` |
-| `ANALISE` | `off` desliga a análise | ligada se houver webhook |
+| `ANALISE_TEMPO_LIMITE` | Quanto tempo esperar a resposta da IA, em segundos | `300` |
+| `ANALISE` | `off` desliga a análise | ligada se houver chave ou webhook |
 
 Testes:
 
@@ -183,8 +190,8 @@ O navegador do celular só libera o **microfone** em conexão segura (https). O 
 app-motorista/
 ├── server.js              servidor e API (Node, SQLite embutido)
 ├── transcricao.js         fila de transcrição dos áudios (relato e respostas)
-├── analise.js             análise do relato pela IA, via webhook do n8n
-├── n8n/                   fluxos do n8n (OpenAI e Ollama) e instruções
+├── analise.js             análise do relato pela IA (OpenRouter direto ou webhook do n8n)
+├── n8n/                   fluxos do n8n (OpenRouter, OpenAI e Ollama) e instruções
 ├── certificado.js         gera o certificado https da rede local
 ├── ip-celular.js          escolhe o IP que os celulares devem usar
 ├── transcrever.py         transcrição local (Whisper, via faster-whisper)

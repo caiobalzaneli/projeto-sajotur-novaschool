@@ -8,9 +8,13 @@ rem Para fixar o endereco dos celulares, escreva o IP deste computador na linha 
 rem por exemplo: set "IP_CELULAR=192.168.0.50"   (deixe vazio para descobrir sozinho)
 set "IP_CELULAR="
 
-rem Analise do relato pela IA (perguntas ao motorista), feita por um fluxo do n8n.
-rem Cole aqui o endereco de producao do webhook do n8n (Production URL), por exemplo:
-rem set "ANALISE_WEBHOOK=http://localhost:5678/webhook/relato-defeito"   (vazio = sem analise)
+rem Analise do relato pela IA (perguntas ao motorista), direto pela API do OpenRouter.
+rem A chave e pedida na primeira vez e guardada em chave-openrouter.txt (fora do GitHub).
+rem Modelo do OpenRouter usado na analise (veja os modelos em https://openrouter.ai/models):
+set "ANALISE_MODELO=openai/gpt-4o-mini"
+
+rem Opcional: usar um fluxo do n8n no lugar do OpenRouter direto. Cole aqui o endereco
+rem de producao do webhook (Production URL); vazio = usa o OpenRouter direto.
 set "ANALISE_WEBHOOK="
 rem Se o webhook do n8n usar autenticacao por cabecalho (Header Auth), escreva o segredo abaixo.
 rem O servidor manda "Authorization: Bearer <segredo>".
@@ -60,6 +64,26 @@ if not exist pin-painel.txt (
   >pin-painel.txt echo %PAINEL_PIN%
   echo  PIN guardado em pin-painel.txt. Para trocar, apague esse arquivo e rode de novo.
 )
+
+rem 2b. Chave do OpenRouter para a analise do relato pela IA (pedida so na primeira vez)
+if defined ANALISE_WEBHOOK goto :fim_chave
+if not defined OPENROUTER_API_KEY (
+  if exist chave-openrouter.txt set /p OPENROUTER_API_KEY=<chave-openrouter.txt
+)
+if defined OPENROUTER_API_KEY goto :guardar_chave
+echo.
+echo  Analise do relato pela IA: a IA confere o relato e faz perguntas ao motorista.
+echo  Cole a chave da API do OpenRouter (comeca com sk-or-) e aperte Enter.
+echo  Para usar sem a IA, so aperte Enter.
+set /p OPENROUTER_API_KEY= Chave do OpenRouter: 
+if not defined OPENROUTER_API_KEY set "OPENROUTER_API_KEY=nenhuma"
+:guardar_chave
+if not exist chave-openrouter.txt (
+  >chave-openrouter.txt echo(%OPENROUTER_API_KEY%
+  echo  Chave guardada em chave-openrouter.txt. Para trocar, apague esse arquivo e rode de novo.
+)
+if /i "%OPENROUTER_API_KEY%"=="nenhuma" set "OPENROUTER_API_KEY="
+:fim_chave
 
 rem 3. Transcricao dos audios (Whisper local, via Python + faster-whisper)
 if /i "%TRANSCRICAO%"=="off" goto :enderecos
@@ -135,9 +159,11 @@ echo.
 echo  Painel da oficina neste computador: http://localhost:%PORTA%/painel
 if defined ANALISE_WEBHOOK (
   echo  Analise do relato pela IA: webhook do n8n em %ANALISE_WEBHOOK%
+) else if defined OPENROUTER_API_KEY (
+  echo  Analise do relato pela IA: OpenRouter, modelo %ANALISE_MODELO%
 ) else (
-  echo  Analise do relato pela IA: desligada. Para ligar, coloque o endereco do webhook do n8n
-  echo  na linha ANALISE_WEBHOOK no topo deste arquivo.
+  echo  Analise do relato pela IA: desligada. Para ligar, apague o arquivo chave-openrouter.txt
+  echo  e rode este arquivo de novo para colar a chave do OpenRouter.
 )
 echo  Para desligar o servidor, feche esta janela ou aperte Ctrl+C.
 echo  --------------------------------------------------------------
