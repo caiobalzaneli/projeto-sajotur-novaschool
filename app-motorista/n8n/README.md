@@ -1,5 +1,7 @@
 # Análise do relato pela IA, via n8n
 
+> **O caminho principal agora é o servidor chamar o OpenRouter direto, sem o n8n.** Veja a seção "Análise do relato pela IA (OpenRouter)" no README do app. Use o n8n só se quiser montar o fluxo da IA por lá. Com `ANALISE_WEBHOOK` preenchido, o servidor usa o n8n no lugar do OpenRouter direto.
+
 O servidor do app **não fala direto com nenhuma IA**. Quando chega um relato, ou quando o motorista responde às perguntas, ele chama um **webhook do n8n**. O fluxo do n8n usa a IA que você escolher e devolve a análise.
 
 O que acontece com cada relato:

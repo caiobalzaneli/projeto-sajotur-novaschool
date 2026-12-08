@@ -1,7 +1,7 @@
 'use strict';
 // Servidor do protótipo "Relato de defeito" (etapa G1 do TO-BE).
 // Sem dependências externas: usa apenas módulos do Node (>= 22.5), incluindo o SQLite embutido.
-// A análise do relato pela IA é feita fora, por um webhook do n8n (opcional: sem ele, o resto funciona).
+// A análise do relato pela IA usa a API do OpenRouter ou um webhook do n8n (opcional: sem eles, o resto funciona).
 
 const http = require('node:http');
 const net = require('node:net');
@@ -545,7 +545,7 @@ async function rotear(req, res) {
     const ma = rota.match(/^\/api\/painel\/relatos\/([0-9a-f-]{36})\/analisar$/i);
     if (ma && metodo === 'POST') {
       if (!db.prepare('SELECT id FROM relatos WHERE id = ?').get(ma[1])) return erro(res, 404, 'Relato não encontrado');
-      if (analise.situacao() === 'desligada') return erro(res, 503, 'Análise pela IA desligada: configure o webhook do n8n (ANALISE_WEBHOOK)');
+      if (analise.situacao() === 'desligada') return erro(res, 503, 'Análise pela IA desligada: coloque a chave do OpenRouter no iniciar.bat');
       db.prepare('UPDATE relatos SET analise_tentativas = 0 WHERE id = ?').run(ma[1]);
       analise.pedir(ma[1]);
       return enviarJson(res, 202, { ok: true });

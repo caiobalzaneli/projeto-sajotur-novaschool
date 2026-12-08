@@ -5,13 +5,14 @@
 // 3. pergunta ao motorista o que falta para abrir a OS completa (qual roda, qual poltrona...),
 //    em rodadas, até ter tudo ou chegar ao limite de rodadas.
 //
-// A IA fica fora deste servidor: ele chama um webhook do n8n (ANALISE_WEBHOOK), e o fluxo do n8n escolhe o
-// modelo (Ollama local, OpenAI, Claude...). O webhook recebe as instruções, o texto do relato e o formato
-// esperado da resposta, e devolve a análise nesse formato. Veja n8n/README.md.
+// A IA fica fora deste servidor, chamada de um destes dois jeitos:
+// - direto pela API do OpenRouter (OPENROUTER_API_KEY, modelo em ANALISE_MODELO), sem precisar do n8n;
+// - por um webhook do n8n (ANALISE_WEBHOOK), em que o fluxo do n8n escolhe o modelo. Veja n8n/README.md.
+// Com os dois configurados, vale o webhook.
 //
-// Vai para o webhook SÓ TEXTO: carro e tipo do carro, tipo de defeito, se pode seguir, km, local,
+// Vai para a IA SÓ TEXTO: carro e tipo do carro, tipo de defeito, se pode seguir, km, local,
 // o texto escrito, a transcrição do áudio e as respostas. Não vão o áudio, a foto, o nome nem a matrícula.
-// Sem webhook configurado, ou com o n8n fora do ar, o app funciona normalmente, só sem a análise.
+// Sem IA configurada, ou com ela fora do ar, o app funciona normalmente, só sem a análise.
 
 const SISTEMA = `Você é um mecânico chefe experiente de uma oficina de ônibus (rodoviários, urbanos e micro-ônibus).
 Os motoristas relatam defeitos pelo celular: marcam um tipo de defeito, dizem se o ônibus pode seguir viagem e contam o que aconteceu por áudio (transcrito automaticamente, pode ter erros de transcrição) ou por texto.
@@ -108,7 +109,11 @@ function extrairAnalise(dados) {
 
 function criarAnalise({ db, categorias, veiculos, transcricao }) {
   const webhook = (process.env.ANALISE_WEBHOOK || '').trim();
-  const desligada = (process.env.ANALISE || '').toLowerCase() === 'off' || !webhook;
+  const chaveOpenRouter = (process.env.OPENROUTER_API_KEY || '').trim();
+  const urlOpenRouter = process.env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/chat/completions';
+  const modelo = (process.env.ANALISE_MODELO || '').trim() || 'openai/gpt-4o-mini';
+  const via = webhook ? 'n8n' : chaveOpenRouter ? 'openrouter' : null;
+  const desligada = (process.env.ANALISE || '').toLowerCase() === 'off' || !via;
   const token = (process.env.ANALISE_WEBHOOK_TOKEN || '').trim();
   const tempoLimite = Math.max(10, Number(process.env.ANALISE_TEMPO_LIMITE) || 300) * 1000;
   const maxRodadas = Math.max(1, Number(process.env.ANALISE_MAX_RODADAS) || 5);
@@ -116,7 +121,7 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
   const tipos = Object.fromEntries(veiculos.map((v) => [v.prefixo, v.tipo]));
   const formato = esquema(categorias.map((c) => c.id));
 
-  // desligada | ativa | sem_conexao | erro_webhook
+  // desligada | ativa | sem_conexao | erro_webhook | sem_chave | sem_credito | erro_ia
   let situacao = desligada ? 'desligada' : 'ativa';
 
   const emAndamento = new Set();
@@ -171,7 +176,49 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
     return linhas.join('\n');
   }
 
+  // Pela API do OpenRouter, no formato da OpenAI, com saída estruturada no formato do esquema.
+  async function chamarOpenRouter(pedido) {
+    let resp;
+    try {
+      resp = await fetch(urlOpenRouter, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chaveOpenRouter}`, 'X-Title': 'Relato de defeito' },
+        body: JSON.stringify({
+          model: modelo,
+          temperature: 0.2,
+          provider: { require_parameters: true }, // só provedores que aceitam a saída estruturada
+          response_format: { type: 'json_schema', json_schema: { name: 'analise_relato', strict: true, schema: formato } },
+          messages: [{ role: 'system', content: SISTEMA }, { role: 'user', content: pedido }],
+        }),
+        signal: AbortSignal.timeout(tempoLimite),
+      });
+    } catch (e) {
+      situacao = 'sem_conexao';
+      throw new Error(e.name === 'TimeoutError' ? `o OpenRouter não respondeu em ${tempoLimite / 1000} s` : `não foi possível falar com o OpenRouter (${e.cause?.code || e.message})`);
+    }
+    const corpo = await resp.text();
+    let dados = null;
+    try { dados = JSON.parse(corpo); } catch { /* corpo não é JSON */ }
+    if (!resp.ok || dados?.error) {
+      const status = dados?.error?.code || resp.status;
+      situacao = status === 401 || status === 403 ? 'sem_chave' : status === 402 ? 'sem_credito' : 'erro_ia';
+      throw new Error(`o OpenRouter respondeu com erro ${status}: ${String(dados?.error?.message || corpo).slice(0, 200)}`);
+    }
+    const escolha = dados?.choices?.[0];
+    if (escolha?.finish_reason === 'length') {
+      situacao = 'erro_ia';
+      throw new Error('resposta da IA cortada (limite de tamanho)');
+    }
+    try {
+      return extrairAnalise(escolha?.message?.content ?? '');
+    } catch (e) {
+      situacao = 'erro_ia';
+      throw new Error(`${e.message}: ${String(escolha?.message?.content || corpo).slice(0, 200)}`);
+    }
+  }
+
   async function chamarIA(pedido, extra) {
+    if (via === 'openrouter') return chamarOpenRouter(pedido);
     let resp;
     try {
       resp = await fetch(webhook, {
@@ -295,8 +342,8 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
     situacao: () => situacao,
     maxRodadas,
     iniciar() {
-      if (desligada) return log('desligada: defina ANALISE_WEBHOOK com o endereço do webhook do n8n para analisar os relatos.');
-      log(`ativa (webhook do n8n, até ${maxRodadas} rodadas de perguntas).`);
+      if (desligada) return log('desligada: coloque a chave do OpenRouter (OPENROUTER_API_KEY) ou o webhook do n8n (ANALISE_WEBHOOK) para analisar os relatos.');
+      log(`ativa (${via === 'n8n' ? 'webhook do n8n' : `OpenRouter, modelo ${modelo}`}, até ${maxRodadas} rodadas de perguntas).`);
       revisar();
       relogio = setInterval(revisar, 2 * 60 * 1000);
       relogio.unref();

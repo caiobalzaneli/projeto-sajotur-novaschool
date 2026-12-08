@@ -74,9 +74,12 @@ async function carregarIndicadores() {
   aviso.hidden = !avisos[i.transcricao];
   const avisoIA = $('#aviso-analise');
   const avisosIA = {
-    desligada: 'Análise pela IA desligada: configure o endereço do webhook do n8n no iniciar.bat (ANALISE_WEBHOOK). Os relatos chegam normalmente, sem as perguntas ao motorista.',
-    sem_conexao: 'Não foi possível falar com o n8n (fora do ar ou sem resposta). Os relatos sem análise são tentados de novo a cada 2 minutos.',
+    desligada: 'Análise pela IA desligada: o iniciar.bat pede a chave do OpenRouter (para trocar, apague o arquivo chave-openrouter.txt). Os relatos chegam normalmente, sem as perguntas ao motorista.',
+    sem_conexao: 'Não foi possível falar com a IA (sem internet, OpenRouter ou n8n fora do ar). Os relatos sem análise são tentados de novo a cada 2 minutos.',
     erro_webhook: 'O n8n respondeu com erro ou num formato inesperado. Veja a execução no n8n e a janela do servidor.',
+    sem_chave: 'A chave do OpenRouter foi recusada. Apague o arquivo chave-openrouter.txt e rode o iniciar.bat de novo para colar a chave certa.',
+    sem_credito: 'Acabou o crédito no OpenRouter. Coloque mais crédito em openrouter.ai, em Credits; os relatos sem análise são tentados de novo sozinhos.',
+    erro_ia: 'A IA respondeu com erro ou num formato inesperado. Veja a mensagem na janela do servidor; se persistir, troque o modelo (ANALISE_MODELO no iniciar.bat).',
   };
   avisoIA.textContent = avisosIA[i.analise] || '';
   avisoIA.hidden = !avisosIA[i.analise];
