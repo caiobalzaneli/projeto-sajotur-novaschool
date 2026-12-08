@@ -99,7 +99,7 @@ const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const simplificar = (v) => textoDigitavel(v).toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 // Abre (ou reaproveita) a janela do navegador do robô, com perfil próprio para guardar o login.
-function criarNavegador({ endereco, perfilDir, canal = 'msedge', escala = 0.9, log }) {
+function criarNavegador({ endereco, perfilDir, canal = 'msedge', escala = 0.9, oculto = false, log }) {
   let contexto = null;
   let pagina = null;
 
@@ -115,7 +115,7 @@ function criarNavegador({ endereco, perfilDir, canal = 'msedge', escala = 0.9, l
       fs.mkdirSync(perfilDir, { recursive: true });
       contexto = await playwright.chromium.launchPersistentContext(perfilDir, {
         channel: canal || undefined,
-        headless: false,
+        headless: oculto,
         viewport: null,
         args: ['--start-maximized', `--force-device-scale-factor=${escala}`],
       });

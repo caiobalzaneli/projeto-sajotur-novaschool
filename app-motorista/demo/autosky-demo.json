@@ -1,0 +1,9 @@
+{
+  "_leia": "Configuração da DEMONSTRAÇÃO, com o Auto.Sky simulado (demo/autosky-simulado.js). Use o demo/iniciar-demo.bat.",
+  "endereco": "http://localhost:5680/software/html5.html",
+  "garagem": "GARAGEM DEMO",
+  "responsavel": "1000",
+  "tipo_manutencao": "CORRETIVA",
+  "gravar": true,
+  "zoom": 1
+}

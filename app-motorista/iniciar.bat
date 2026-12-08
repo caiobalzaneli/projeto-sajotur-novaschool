@@ -132,7 +132,9 @@ echo  Transcricao de audio: ativa, rodando neste computador.
 
 rem 3b. Robo do Auto.Sky (so com config\autosky.json): instala o Playwright na primeira vez.
 rem Ele usa o Microsoft Edge ja instalado no Windows, sem baixar outro navegador.
+if defined AUTOSKY_CONFIG goto :autosky_instalar
 if not exist config\autosky.json goto :fim_autosky
+:autosky_instalar
 node -e "require('playwright')" >nul 2>nul
 if not errorlevel 1 goto :autosky_ok
 echo  Instalando o robo do Auto.Sky. Isso acontece so na primeira vez...

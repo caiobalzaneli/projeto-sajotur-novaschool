@@ -118,6 +118,11 @@ O robô **nunca tenta de novo sozinho**, para não abrir uma OS duplicada. Se o 
 3. Rode o `iniciar.bat`. Na primeira vez, ele instala o robô (Playwright), usando o Edge que já vem no Windows.
 4. No painel, clique em **"Abrir Auto.Sky do robô"**, faça o login na janela que abrir, entre em Ordem de Serviço e **deixe essa janela nessa tela**. Não use essa janela para outras coisas enquanto o robô trabalha. O login fica guardado na pasta `autosky-perfil/`, fora do GitHub, e a senha não fica no app.
 
+**Demonstração sem o sistema real:** o `demo/iniciar-demo.bat` abre um **Auto.Sky simulado** (`demo/autosky-simulado.js`) e liga o robô nele. O simulador imita a tela "Ordem de Serviço Simplificada": tudo desenhado numa imagem, Alt+I, a mesma ordem do Tab, Alt+G para gravar e Esc para sair sem gravar. Ele mostra uma mensagem quando falta um campo obrigatório e lista as OS gravadas. Também faz a leitura da tela no lugar da IA de visão, então não tem custo e não precisa de internet. A demonstração usa a configuração `demo/autosky-demo.json`, que grava sozinho, e um perfil de navegador separado. O `config/autosky.json` do sistema real não é usado. Para demonstrar:
+1. Clique duas vezes em `demo\iniciar-demo.bat`. Abrem a janela do simulador e o servidor.
+2. No painel, clique em **"Abrir Auto.Sky do robô"**. Abre o simulador, que já está na tela Ordens de Serviço e não pede login.
+3. Mande um relato pelo celular ou escolha um no painel, revise e clique em **"Aprovar e lançar no Auto.Sky"**. A plateia vê o robô preencher campo a campo e gravar. O número da OS volta para o painel.
+
 **Ajustes finos** (opcionais, em `config/autosky.json`):
 
 | Chave | Para que serve | Padrão |
@@ -203,6 +208,7 @@ Variáveis opcionais:
 | `AUTOSKY_MODELO_VISAO` | Modelo do OpenRouter que lê os prints do Auto.Sky (precisa aceitar imagens) | `google/gemini-2.5-flash` |
 | `AUTOSKY_VISAO` | `off`: o robô não manda prints para a IA (e sempre para antes do Gravar) | ligada se houver chave |
 | `AUTOSKY` | `off` desliga o robô do Auto.Sky | ligado se houver `config/autosky.json` |
+| `AUTOSKY_VISAO_URL` | Outro endereço para a leitura da tela (a demonstração usa a do simulador). A chave do OpenRouter não é enviada para esse endereço | — |
 | `AUTOSKY_CONFIG`, `AUTOSKY_PERFIL` | Outro arquivo de configuração e outra pasta de perfil do navegador do robô | `config/autosky.json`, `autosky-perfil/` |
 
 Testes:
@@ -248,6 +254,7 @@ app-motorista/
 ├── analise.js             análise do relato pela IA (OpenRouter direto ou webhook do n8n)
 ├── autosky.js             fila de lançamento da OS no Auto.Sky (aprovação no painel)
 ├── autosky-robo.js        robô que preenche a OS pelo teclado e confere pelos prints
+├── demo/                  Auto.Sky simulado e iniciar-demo.bat, para demonstrar o robô
 ├── n8n/                   fluxos do n8n (OpenRouter, OpenAI e Ollama) e instruções
 ├── certificado.js         gera o certificado https da rede local
 ├── ip-celular.js          escolhe o IP que os celulares devem usar
