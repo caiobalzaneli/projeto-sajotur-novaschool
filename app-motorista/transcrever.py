@@ -18,6 +18,36 @@ CONTEXTO = (
 )
 
 
+def decodificar(arquivo):
+    """Abre o áudio (webm, m4a, ogg...) e devolve 16 kHz mono em float32, como o Whisper espera.
+
+    Faz o mesmo que o decode_audio do faster-whisper, mas sem a opção metadata_errors,
+    que o PyAV 19 removeu (o faster-whisper 1.2.1 ainda a usa e falha com
+    "open() got an unexpected keyword argument 'metadata_errors'").
+    """
+    import av
+    import numpy as np
+
+    reamostrador = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=16000)
+    partes = []
+    with av.open(arquivo, mode="r") as container:
+        quadros = container.decode(audio=0)
+        while True:
+            try:
+                quadro = next(quadros)
+            except StopIteration:
+                break
+            except av.error.InvalidDataError:
+                continue  # quadro corrompido (comum no fim de gravações do celular)
+            for q in reamostrador.resample(quadro):
+                partes.append(q.to_ndarray().reshape(-1))
+        for q in reamostrador.resample(None):  # esvazia o que ficou no reamostrador
+            partes.append(q.to_ndarray().reshape(-1))
+    if not partes:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(partes).astype(np.float32) / 32768.0
+
+
 def responder(dados):
     sys.stdout.write(json.dumps(dados) + "\n")
     sys.stdout.flush()
@@ -45,8 +75,12 @@ def main():
         pedido = {}
         try:
             pedido = json.loads(linha)
+            audio = decodificar(pedido["arquivo"])
+            if audio.size < 1600:  # menos de 0,1 s: nada para transcrever
+                responder({"id": pedido["id"], "texto": ""})
+                continue
             segmentos, _ = modelo.transcribe(
-                pedido["arquivo"], language="pt", vad_filter=True, beam_size=5, initial_prompt=CONTEXTO
+                audio, language="pt", vad_filter=True, beam_size=5, initial_prompt=CONTEXTO
             )
             texto = " ".join(s.text.strip() for s in segmentos).strip()
             responder({"id": pedido["id"], "texto": texto})

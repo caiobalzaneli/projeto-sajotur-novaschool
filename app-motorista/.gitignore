@@ -5,3 +5,4 @@ pin-painel.txt
 certificado/
 endereco-celular.txt
 marca/
+__pycache__/
