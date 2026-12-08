@@ -9,8 +9,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { criarTranscricao } = require('./transcricao');
+const { obterCertificado, ipsLocais } = require('./certificado');
 
 const PORT = Number(process.env.PORT || 3000);
+const HTTPS_PORT = Number(process.env.HTTPS_PORT || 3443);
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
 const MEDIA_DIR = path.join(DATA_DIR, 'midia');
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -416,7 +418,20 @@ async function rotear(req, res) {
   return servirArquivo(res, PUBLIC_DIR, decodeURIComponent(rota.slice(1)), 'no-cache');
 }
 
+let portaHttpsAtiva = null; // preenchida quando o https liga
+
+// Celular que abriu o endereço http antigo é levado para o https (o computador local continua em http).
+function redirecionarParaHttps(req, res) {
+  if (!portaHttpsAtiva || req.socket.encrypted || req.method !== 'GET') return false;
+  const host = String(req.headers.host || '').replace(/:\d+$/, '');
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith('127.')) return false;
+  res.writeHead(302, { Location: `https://${host}:${portaHttpsAtiva}${req.url}` });
+  res.end();
+  return true;
+}
+
 function tratar(req, res) {
+  if (redirecionarParaHttps(req, res)) return;
   rotear(req, res).catch((e) => {
     if (!e.status) console.error(e);
     if (!res.headersSent) erro(res, e.status || 500, e.status ? e.message : 'Erro interno');
@@ -424,22 +439,57 @@ function tratar(req, res) {
 }
 
 function iniciar(porta = PORT) {
-  const { TLS_CERT, TLS_KEY } = process.env;
-  const servidor = TLS_CERT && TLS_KEY
-    ? https.createServer({ cert: fs.readFileSync(TLS_CERT), key: fs.readFileSync(TLS_KEY) }, tratar)
-    : http.createServer(tratar);
+  const servidor = http.createServer(tratar);
   transcricao.iniciar();
   servidor.on('close', () => transcricao.parar());
   return new Promise((resolve) => servidor.listen(porta, () => resolve(servidor)));
 }
 
-if (require.main === module) {
-  iniciar().then((s) => {
-    const protocolo = s instanceof https.Server ? 'https' : 'http';
-    console.log(`Relato de defeito rodando em ${protocolo}://localhost:${s.address().port}`);
-    console.log(`Painel da oficina: ${protocolo}://localhost:${s.address().port}/painel`);
-    if (!PAINEL_PIN) console.log('Aviso: PAINEL_PIN não definido; o painel fica desativado.');
+// https para os celulares (o navegador só libera o microfone em conexão segura).
+// Usa TLS_CERT e TLS_KEY se forem informados; senão, gera um certificado autoassinado para a rede local.
+function iniciarHttps(porta = HTTPS_PORT) {
+  const { TLS_CERT, TLS_KEY } = process.env;
+  let opcoes;
+  let info = { ips: ipsLocais(), novo: false, proprio: true };
+  if (TLS_CERT && TLS_KEY) {
+    opcoes = { cert: fs.readFileSync(TLS_CERT), key: fs.readFileSync(TLS_KEY) };
+  } else {
+    const c = obterCertificado(path.join(__dirname, 'certificado'));
+    opcoes = { cert: c.cert, key: c.key };
+    info = { ips: c.ips, novo: c.novo, proprio: false };
+  }
+  const servidor = https.createServer(opcoes, tratar);
+  return new Promise((resolve, reject) => {
+    servidor.once('error', reject);
+    servidor.listen(porta, () => {
+      portaHttpsAtiva = servidor.address().port;
+      resolve({ servidor, ...info });
+    });
   });
 }
 
-module.exports = { iniciar };
+if (require.main === module) {
+  iniciar().then(async (s) => {
+    const porta = s.address().port;
+    console.log(`Painel da oficina (neste computador): http://localhost:${porta}/painel`);
+    console.log(`App do motorista (neste computador):  http://localhost:${porta}`);
+    if (!PAINEL_PIN) console.log('Aviso: PAINEL_PIN não definido; o painel fica desativado.');
+    if ((process.env.HTTPS || '').toLowerCase() === 'off') return;
+    try {
+      const h = await iniciarHttps();
+      const p = h.servidor.address().port;
+      console.log('');
+      console.log('Celulares no Wi-Fi da garagem (https, com áudio):');
+      for (const ip of h.ips) console.log(`    https://${ip}:${p}`);
+      if (!h.ips.length) console.log('    (nenhuma rede encontrada: conecte o computador ao Wi-Fi ou à rede da garagem)');
+      if (!h.proprio) {
+        console.log(h.novo ? 'Certificado novo gerado para estes endereços.' : 'Usando o certificado já gerado.');
+        console.log('No celular, na primeira vez, aceite o alerta de segurança: Avançado > Continuar.');
+      }
+    } catch (e) {
+      console.log(`Aviso: não foi possível ligar o https na porta ${HTTPS_PORT} (${e.message}). Os celulares ficam sem áudio.`);
+    }
+  });
+}
+
+module.exports = { iniciar, iniciarHttps };

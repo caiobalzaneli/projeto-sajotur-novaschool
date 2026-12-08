@@ -435,7 +435,8 @@ function iniciar() {
   atualizarContador();
   sincronizar();
 
-  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js');
+  // Com certificado autoassinado o navegador recusa o modo offline; o resto do app funciona.
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 
 iniciar();
