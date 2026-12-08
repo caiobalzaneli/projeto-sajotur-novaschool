@@ -48,49 +48,10 @@ if not exist pin-painel.txt (
 
 rem 3. Transcricao dos audios (Whisper local, via Python + faster-whisper)
 if /i "%TRANSCRICAO%"=="off" goto :enderecos
-set "PYTHON="
-for /f "delims=" %%p in ('py -3 -c "import sys;print(sys.executable)" 2^>nul') do set "PYTHON=%%p"
-if not defined PYTHON for /f "delims=" %%p in ('python -c "import sys;print(sys.executable)" 2^>nul') do set "PYTHON=%%p"
-if not defined PYTHON (
-  echo  [AVISO] Python nao encontrado: os audios serao guardados, mas nao transcritos.
-  echo  Para transcrever, instale o Python 3.10 ou mais novo pelo site https://www.python.org/downloads/
-  echo  marcando a opcao "Add python.exe to PATH", e rode este arquivo de novo.
-  echo.
-  set "TRANSCRICAO=off"
-  goto :enderecos
-)
-"%PYTHON%" -c "import sys;sys.exit(0 if sys.version_info>=(3,9) else 1)"
-if errorlevel 1 (
-  echo  [AVISO] O Python instalado e antigo. Instale o 3.10 ou mais novo para transcrever os audios.
-  echo.
-  set "TRANSCRICAO=off"
-  goto :enderecos
-)
-"%PYTHON%" -c "import faster_whisper" 2>nul
-if errorlevel 1 (
-  echo  Instalando a transcricao de audio. Isso acontece so na primeira vez e pode levar alguns minutos...
-  "%PYTHON%" -m pip install --upgrade faster-whisper
-  if errorlevel 1 (
-    echo  [AVISO] Nao foi possivel instalar a transcricao. Os audios serao guardados sem texto.
-    echo.
-    set "TRANSCRICAO=off"
-    goto :enderecos
-  )
-  echo.
-  echo  Na primeira transcricao o modelo de voz, de cerca de 500 MB, e baixado da internet.
-  echo.
-)
-echo  Transcricao de audio: ativa, rodando neste computador.
-
-:enderecos
-rem 4. Mostra os enderecos
+rem 4. Avisos (os enderecos aparecem logo abaixo, quando o servidor liga)
 echo.
-echo  App do motorista neste computador:  http://localhost:3000
-echo  Painel da oficina:                  http://localhost:3000/painel
-echo.
-echo  Celulares no mesmo Wi-Fi (sem audio enquanto nao houver https):
-node -e "for (const l of Object.values(require('os').networkInterfaces()).flat()) if (l.family==='IPv4' && !l.internal) console.log('    http://' + l.address + ':3000')"
-echo.
+echo  Os celulares devem usar o endereco https que aparece abaixo, no mesmo Wi-Fi.
+echo  Na primeira vez, o celular mostra um alerta de seguranca: toque em Avancado e depois em Continuar.
 echo  Para desligar o servidor, feche esta janela ou aperte Ctrl+C.
 echo  ------------------------------------------
 echo.

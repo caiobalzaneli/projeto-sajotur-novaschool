@@ -60,7 +60,7 @@ O `iniciar.bat` faz tudo sozinho:
 1. Confere se o Node.js está instalado e na versão certa. Se não estiver, abre o site para baixar.
 2. Na primeira vez, pede o PIN do painel e o guarda em `pin-painel.txt`. Para trocar o PIN, apague esse arquivo. Use só números e letras.
 3. Procura o Python e, na primeira vez, instala a transcrição (faster-whisper). Sem Python, avisa e segue sem transcrever.
-4. Mostra os endereços para os celulares do mesmo Wi-Fi.
+4. Mostra os endereços https para os celulares do mesmo Wi-Fi.
 5. Abre o painel no navegador e inicia o servidor. Para desligar, feche a janela.
 
 Na primeira vez, o Windows pode perguntar se o Node.js pode usar a rede. Permita em **redes privadas** para os celulares conseguirem acessar.
@@ -85,7 +85,9 @@ Variáveis opcionais:
 | `PORT` | Porta do servidor | `3000` |
 | `DATA_DIR` | Pasta do banco (`relatos.db`) e dos arquivos de áudio e foto | `app-motorista/data` |
 | `PAINEL_PIN` | PIN do painel (sem ele, o painel fica desativado) | — |
-| `TLS_CERT` e `TLS_KEY` | Certificado e chave para servir em https | — |
+| `HTTPS_PORT` | Porta do https para os celulares | `3443` |
+| `HTTPS` | `off` desliga o https | ligado |
+| `TLS_CERT` e `TLS_KEY` | Certificado reconhecido, no lugar do gerado automaticamente | — |
 | `PYTHON` | Caminho do Python usado na transcrição | `python` no Windows, `python3` nos outros |
 | `WHISPER_MODELO` | Modelo de voz: `base` (mais rápido), `small` ou `medium` (mais preciso e mais lento) | `small` |
 | `TRANSCRICAO` | `off` desliga a transcrição | ligada |
@@ -96,10 +98,20 @@ Testes:
 npm test
 ```
 
-### Importante: celulares precisam de https
-O navegador só libera **microfone, modo offline e instalação na tela inicial** em conexão segura (https) ou em `localhost`.
-Pela rede da garagem em `http://`, o app abre, mas só aceita texto e foto, e avisa isso ao motorista.
-Para o piloto, sirva o app em https, com um certificado próprio (`TLS_CERT` e `TLS_KEY`) ou atrás de um servidor que já tenha https.
+### Celulares: https na rede da garagem
+O navegador do celular só libera o **microfone** em conexão segura (https). Por isso o servidor atende em duas portas:
+
+| Endereço | Para quem |
+|---|---|
+| `http://localhost:3000` | o próprio computador do servidor (painel sem alerta) |
+| `https://IP-DO-COMPUTADOR:3443` | os celulares no mesmo Wi-Fi |
+
+- **Certificado automático:** na primeira vez, o servidor gera um certificado próprio, sem programas extras, para os endereços de rede do computador. Ele fica na pasta `certificado/`. Se o IP do computador mudar, o certificado é refeito sozinho; nesse caso, os celulares precisam aceitar o alerta de novo.
+- **Alerta no celular:** o certificado não vem de uma autoridade reconhecida, então na primeira vez cada celular mostra "Sua conexão não é particular". Toque em **Avançado → Continuar**. Depois disso, o áudio funciona.
+- **Redirecionamento:** um celular que abrir o endereço antigo `http://IP:3000` é levado automaticamente para o `https://IP:3443`.
+- **Limite:** com esse certificado, o celular **não ativa o modo sem sinal nem a instalação na tela inicial**. Como o relato é feito no Wi-Fi da garagem, isso não impede o uso. Para ter as duas funções, é preciso um certificado reconhecido, que pode ser informado em `TLS_CERT` e `TLS_KEY`.
+- **IP fixo:** vale reservar um IP fixo para o computador do servidor no roteador. Assim o endereço dos celulares não muda.
+- **Variáveis:** `HTTPS_PORT` muda a porta (padrão `3443`). `HTTPS=off` desliga o https.
 
 ## Limites deste protótipo (entram na governança)
 - **Identificação fraca do motorista:** só a matrícula, sem senha. O motorista vê apenas o andamento dos próprios relatos (sem áudio, foto ou texto), mas qualquer pessoa que saiba uma matrícula vê esse andamento.
@@ -113,6 +125,7 @@ Para o piloto, sirva o app em https, com um certificado próprio (`TLS_CERT` e `
 app-motorista/
 ├── server.js              servidor e API (Node, SQLite embutido)
 ├── transcricao.js         fila de transcrição dos áudios
+├── certificado.js         gera o certificado https da rede local
 ├── transcrever.py         transcrição local (Whisper, via faster-whisper)
 ├── iniciar.bat            inicia tudo no Windows com dois cliques
 ├── config/                tipos de defeito, defeitos simples, carros
