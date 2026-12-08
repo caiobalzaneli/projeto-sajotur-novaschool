@@ -10,8 +10,10 @@ set "IP_CELULAR="
 
 rem Analise do relato pela IA (perguntas ao motorista), direto pela API do OpenRouter.
 rem A chave e pedida na primeira vez e guardada em chave-openrouter.txt (fora do GitHub).
-rem Modelo do OpenRouter usado na analise (veja os modelos em https://openrouter.ai/models):
-set "ANALISE_MODELO=openai/gpt-4o-mini"
+rem Provedor, endereco e modelo da IA (veja os modelos em https://openrouter.ai/models):
+set "LLM_PROVEDOR=openrouter"
+set "LLM_BASE_URL=https://openrouter.ai/api/v1"
+set "LLM_MODELO=deepseek/deepseek-v4.1-flash"
 
 rem Opcional: usar um fluxo do n8n no lugar do OpenRouter direto. Cole aqui o endereco
 rem de producao do webhook (Production URL); vazio = usa o OpenRouter direto.
@@ -160,7 +162,7 @@ echo  Painel da oficina neste computador: http://localhost:%PORTA%/painel
 if defined ANALISE_WEBHOOK (
   echo  Analise do relato pela IA: webhook do n8n em %ANALISE_WEBHOOK%
 ) else if defined OPENROUTER_API_KEY (
-  echo  Analise do relato pela IA: OpenRouter, modelo %ANALISE_MODELO%
+  echo  Analise do relato pela IA: OpenRouter, modelo %LLM_MODELO%
 ) else (
   echo  Analise do relato pela IA: desligada. Para ligar, apague o arquivo chave-openrouter.txt
   echo  e rode este arquivo de novo para colar a chave do OpenRouter.
