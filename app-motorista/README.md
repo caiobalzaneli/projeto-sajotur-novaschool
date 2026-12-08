@@ -33,6 +33,18 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
   - relatos sugeridos como defeito simples.
 - Exportação para Excel (CSV com `;`, pronto para abrir no Excel em português), incluindo a transcrição.
 
+## Lista da frota (fora do Git)
+A lista vem do relatório **"Relação de Veículos Cadastrados"** do Auto.Sky, exportado em CSV. Na pasta `app-motorista`, rode:
+
+```bash
+node importar-frota.js caminho\do\frota.CSV
+```
+
+- O importador guarda **só o prefixo e o tipo** de cada veículo, sem placa, chassi ou Renavam, em `config/frota.json`. Esse arquivo não vai para o GitHub.
+- Depois de importar, reinicie o servidor.
+- No app, o campo "Carro" sugere os prefixos com o tipo de cada veículo. O app também aceita o número sem os zeros à esquerda (`94` vira `094`) e pede confirmação se o número não estiver na frota.
+- No painel, cada relato mostra o tipo do veículo.
+
 ## Logotipo da empresa (fora do Git)
 O logotipo **não fica no repositório**. Para mostrá-lo no cabeçalho do app e do painel, salve o arquivo como `app-motorista/marca/logo.png`, de preferência em branco com fundo transparente. Sem esse arquivo, o cabeçalho mostra só o título. A pasta `marca/` é ignorada pelo Git.
 
@@ -52,7 +64,7 @@ Requisitos: **Python 3.10 ou mais novo** e `pip install faster-whisper`. O `inic
 | **Sugestão de defeito simples (D3):** o tipo de defeito está na lista de simples **e** o ônibus pode seguir. Freio, direção, pneu, suspensão e motor nunca entram. É só uma sugestão; o chefe de oficina decide. | `config/defeitos-simples.json` (hoje: lâmpada, limpador, banco) | Questão 16 |
 | **Relato completo:** tem carro, tipo de defeito, áudio ou texto, e a resposta sobre seguir viagem. | `server.js`, função `estaCompleto` | Questão 11 |
 | **Tipos de defeito** | `config/categorias.json` | Validar com a oficina |
-| **Lista de carros** (sugestões no campo "Carro") | `config/veiculos.json`, por exemplo `["094", "103", "105", "134"]` | Exportar a frota do Auto.Sky |
+| **Lista da frota** (sugestões e conferência do campo "Carro") | `config/frota.json`, gerado pelo `importar-frota.js` e fora do Git. Sem ele, vale `config/veiculos.json` | Atualizar sempre que entrar ou sair carro |
 
 ## Como rodar
 

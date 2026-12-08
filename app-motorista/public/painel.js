@@ -13,6 +13,7 @@ const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
   mostrar();
 })();
 let categorias = {};
+let tiposVeiculo = {};
 
 function dataHora(iso) {
   return iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
@@ -79,6 +80,7 @@ function montarRelato(r) {
   const no = $('#modelo-relato').content.firstElementChild.cloneNode(true);
   const cat = categorias[r.categoria] || { nome: r.categoria };
   $('.titulo', no).textContent = `Carro ${r.veiculo} · ${cat.nome}`;
+  if (tiposVeiculo[r.veiculo]) $('.titulo', no).title = tiposVeiculo[r.veiculo];
 
   const etiquetas = $('.etiquetas', no);
   if (cat.critico) etiquetas.append(etiqueta('Segurança', 'critico'));
@@ -87,6 +89,7 @@ function montarRelato(r) {
   if (!r.completo) etiquetas.append(etiqueta('Incompleto', 'incompleto'));
 
   const partes = [
+    tiposVeiculo[r.veiculo],
     `${r.motorista || 'Motorista'} (mat. ${r.matricula})`,
     `relato ${dataHora(r.criado_em)}`,
     r.km !== null ? `${r.km.toLocaleString('pt-BR')} km` : null,
@@ -154,6 +157,7 @@ async function atualizar() {
 async function entrarNoPainel() {
   const config = await api('/api/config');
   categorias = Object.fromEntries(config.categorias.map((c) => [c.id, c]));
+  tiposVeiculo = Object.fromEntries((config.veiculos || []).map((v) => (typeof v === 'string' ? [v, ''] : [v.prefixo, v.tipo])));
   await atualizar();
   mostrar('tela-painel');
 }

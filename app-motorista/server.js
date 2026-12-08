@@ -27,7 +27,10 @@ function lerJson(nome) {
 }
 const categorias = lerJson('categorias.json');
 const defeitosSimples = new Set(lerJson('defeitos-simples.json'));
-const veiculos = lerJson('veiculos.json');
+// Frota: config/frota.json (gerado por importar-frota.js, fora do Git); sem ele, config/veiculos.json.
+// Aceita só prefixos ("134") ou objetos { prefixo, tipo }.
+const veiculos = (fs.existsSync(path.join(CONFIG_DIR, 'frota.json')) ? lerJson('frota.json') : lerJson('veiculos.json'))
+  .map((v) => (typeof v === 'string' ? { prefixo: v, tipo: '' } : { prefixo: String(v.prefixo), tipo: v.tipo || '' }));
 const categoriaIds = new Set(categorias.map((c) => c.id));
 
 // ---------- Banco ----------

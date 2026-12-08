@@ -47,6 +47,19 @@ function dataHora(iso) {
   return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
+// Lista da frota (aceita o formato antigo, só com prefixos).
+function frota() {
+  return (config.veiculos || []).map((v) => (typeof v === 'string' ? { prefixo: v, tipo: '' } : v));
+}
+
+// Acha o carro na frota mesmo se o motorista digitar sem os zeros à esquerda ("94" -> "094").
+function acharCarro(digitado) {
+  const t = digitado.trim().toUpperCase();
+  const lista = frota();
+  return lista.find((v) => v.prefixo.toUpperCase() === t)
+    || (/^\d+$/.test(t) ? lista.find((v) => /^\d+$/.test(v.prefixo) && Number(v.prefixo) === Number(t)) : undefined);
+}
+
 function nomeCategoria(id) {
   return (config.categorias.find((c) => c.id === id) || {}).nome || id;
 }
@@ -174,7 +187,7 @@ async function carregarConfig() {
   } catch { /* usa a cópia guardada */ }
   montarCategorias();
   const lista = $('#lista-veiculos');
-  lista.replaceChildren(...config.veiculos.map((v) => Object.assign(document.createElement('option'), { value: v })));
+  lista.replaceChildren(...frota().map((v) => Object.assign(document.createElement('option'), { value: v.prefixo, label: v.tipo })));
 }
 
 function montarCategorias() {
@@ -336,13 +349,18 @@ async function enviarRelato(e) {
   if (gravador?.state === 'recording') return mostrarErro('Pare a gravação antes de enviar.');
   const f = e.target;
   const dados = new FormData(f);
-  const veiculo = String(dados.get('veiculo') || '').trim();
+  let veiculo = String(dados.get('veiculo') || '').trim();
   const categoria = dados.get('categoria');
   const podeSeguir = dados.get('podeSeguir');
   const descricao = String(dados.get('descricao') || '').trim();
   const km = String(dados.get('km') || '').replace(/\D/g, '');
 
   if (!veiculo) return mostrarErro('Informe o carro.');
+  if (frota().length) {
+    const carro = acharCarro(veiculo);
+    if (carro) veiculo = carro.prefixo; // grava como está no cadastro da frota
+    else if (!confirm(`O carro ${veiculo} não está na lista da frota. Confira o número. Enviar mesmo assim?`)) return;
+  }
   if (!categoria) return mostrarErro('Escolha o tipo de defeito.');
   if (!podeSeguir) return mostrarErro('Responda se o ônibus pode seguir viagem.');
   if (!audioBlob && !descricao) return mostrarErro('Grave um áudio ou escreva o que aconteceu.');
