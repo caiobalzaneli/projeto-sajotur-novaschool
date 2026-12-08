@@ -7,6 +7,14 @@ rem ===== Configuracao =====
 rem Para fixar o endereco dos celulares, escreva o IP deste computador na linha abaixo,
 rem por exemplo: set "IP_CELULAR=192.168.0.50"   (deixe vazio para descobrir sozinho)
 set "IP_CELULAR="
+
+rem Analise do relato pela IA (perguntas ao motorista), feita por um fluxo do n8n.
+rem Cole aqui o endereco de producao do webhook do n8n (Production URL), por exemplo:
+rem set "ANALISE_WEBHOOK=http://localhost:5678/webhook/relato-defeito"   (vazio = sem analise)
+set "ANALISE_WEBHOOK="
+rem Se o webhook do n8n usar autenticacao por cabecalho (Header Auth), escreva o segredo abaixo.
+rem O servidor manda "Authorization: Bearer <segredo>".
+set "ANALISE_WEBHOOK_TOKEN="
 rem =========================
 
 
@@ -125,6 +133,12 @@ echo  da garagem e rode este arquivo de novo para os celulares poderem acessar.
 :aviso_final
 echo.
 echo  Painel da oficina neste computador: http://localhost:%PORTA%/painel
+if defined ANALISE_WEBHOOK (
+  echo  Analise do relato pela IA: webhook do n8n em %ANALISE_WEBHOOK%
+) else (
+  echo  Analise do relato pela IA: desligada. Para ligar, coloque o endereco do webhook do n8n
+  echo  na linha ANALISE_WEBHOOK no topo deste arquivo.
+)
 echo  Para desligar o servidor, feche esta janela ou aperte Ctrl+C.
 echo  --------------------------------------------------------------
 echo.

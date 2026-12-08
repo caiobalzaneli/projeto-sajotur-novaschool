@@ -1,5 +1,5 @@
 'use strict';
-// Análise do relato pela IA, com uma API do Claude simulada (nenhuma chamada real à Anthropic).
+// Análise do relato pela IA, com um webhook do n8n simulado (nenhuma IA de verdade).
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -13,12 +13,12 @@ process.env.PAINEL_PIN = '4321';
 process.env.PYTHON = process.env.PYTHON || 'python3';
 process.env.TRANSCRITOR_SCRIPT = path.join(__dirname, 'transcritor_falso.py');
 process.env.ANALISE_MAX_RODADAS = '3';
-process.env.ANTHROPIC_API_KEY = 'chave-de-teste';
-delete process.env.ANTHROPIC_AUTH_TOKEN;
+process.env.ANALISE_WEBHOOK_TOKEN = 'segredo-de-teste';
 
-// ---------- API simulada ----------
+// ---------- n8n simulado ----------
 const pedidos = [];
 let falharProxima = false;
+let formato = 0; // alterna o jeito de responder, como nós diferentes do n8n fariam
 
 function respostaIA(texto) {
   const respondeu = texto.includes('Perguntas já feitas');
@@ -53,16 +53,17 @@ const api = http.createServer((req, res) => {
     pedidos.push({ url: req.url, headers: req.headers, corpo: pedido });
     if (falharProxima) {
       falharProxima = false;
-      res.writeHead(401, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }));
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ message: 'Workflow could not be started!' }));
     }
-    const texto = pedido.messages[0].content;
+    const analise = respostaIA(pedido.pedido);
+    const jeitos = [
+      () => analise, // objeto direto
+      () => ({ message: { role: 'assistant', content: JSON.stringify(analise) } }), // resposta do Ollama repassada
+      () => [{ output: '```json\n' + JSON.stringify(analise) + '\n```' }], // nó de agente de IA
+    ];
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({
-      id: `msg_${pedidos.length}`, type: 'message', role: 'assistant', model: pedido.model,
-      content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: JSON.stringify(respostaIA(texto)) }],
-      stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 },
-    }));
+    res.end(JSON.stringify(jeitos[formato++ % jeitos.length]()));
   });
 });
 
@@ -72,7 +73,7 @@ let cookie;
 
 before(async () => {
   await new Promise((ok) => api.listen(0, '127.0.0.1', ok));
-  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${api.address().port}`;
+  process.env.ANALISE_WEBHOOK = `http://127.0.0.1:${api.address().port}/webhook/relato`;
   const { iniciar } = require('../server');
   servidor = await iniciar(0);
   base = `http://localhost:${servidor.address().port}`;
@@ -124,15 +125,15 @@ test('analisa depois da transcrição e pergunta o que falta ao motorista', asyn
   assert.match(p.rodada.perguntas[0], /Em qual roda/);
   assert.equal(p.respostaPorAudio, true);
 
-  // Só texto vai para a API: transcrição sim; nome, matrícula e áudio não.
+  // Só texto vai para o webhook: transcrição sim; nome, matrícula e áudio não.
   const enviado = pedidos[0];
-  assert.match(enviado.url, /\/v1\/messages/);
-  assert.equal(enviado.corpo.model, 'claude-opus-5-5');
-  assert.equal(enviado.corpo.fallbacks, 'default');
-  assert.match(enviado.headers['anthropic-beta'], /server-side-fallback-2026-07-01/);
-  assert.equal(enviado.corpo.output_config.format.type, 'json_schema');
-  assert.deepEqual(enviado.corpo.thinking, { type: 'adaptive' });
-  const texto = enviado.corpo.messages[0].content;
+  assert.equal(enviado.url, '/webhook/relato');
+  assert.equal(enviado.headers.authorization, 'Bearer segredo-de-teste');
+  assert.match(enviado.corpo.instrucoes, /mecânico chefe/);
+  assert.equal(enviado.corpo.esquema.type, 'object');
+  assert.equal(enviado.corpo.rodada, 1);
+  assert.equal(enviado.corpo.max_rodadas, 3);
+  const texto = enviado.corpo.pedido;
   assert.match(texto, /Pedal do freio baixo/);
   assert.match(texto, /Freio \(item de segurança\)/);
   assert.doesNotMatch(JSON.stringify(enviado.corpo), /Fulano|1020|audio-falso|YXVkaW8tZmFsc28/);
@@ -168,7 +169,7 @@ test('o motorista responde (texto e áudio) e o relato fica pronto para a OS', a
   const pronto = await esperar(async () => { const x = await perguntasDe(ID); return x.situacao === 'completa' && x; }, 'análise não terminou');
   assert.equal(pronto.rodada, null);
 
-  const segundo = pedidos.at(-1).corpo.messages[0].content;
+  const segundo = pedidos.at(-1).corpo.pedido;
   assert.match(segundo, /Resposta escrita: Dianteira, lado da porta/);
   assert.match(segundo, /Resposta em áudio \(transcrita\)/);
 
@@ -199,7 +200,7 @@ test('aponta quando o relato não bate com o tipo marcado (relato só com texto)
   assert.equal(ind.divergencias, 1);
 });
 
-test('chave inválida: registra o erro, o relato segue e o painel pode pedir de novo', async () => {
+test('n8n com erro: registra, o relato segue e o painel pode pedir de novo', async () => {
   const id = '6a1c2b9a-7d4e-4a1b-9c2d-0000000000cc';
   falharProxima = true;
   await post('/api/relatos', { ...relato, id, audio: undefined, descricao: 'Pedal do freio baixo' });
@@ -207,9 +208,20 @@ test('chave inválida: registra o erro, o relato segue e o painel pode pedir de 
   assert.ok(comErro.analise_erro);
   assert.equal(comErro.completo, 1);
   assert.equal((await perguntasDe(id)).situacao, 'sem_analise');
-  assert.equal((await (await fetch(base + '/api/painel/indicadores', { headers: { cookie } })).json()).analise, 'sem_chave');
+  assert.match(comErro.analise_erro, /erro 500/);
+  assert.equal((await (await fetch(base + '/api/painel/indicadores', { headers: { cookie } })).json()).analise, 'erro_webhook');
 
   const de = await fetch(`${base}/api/painel/relatos/${id}/analisar`, { method: 'POST', headers: { cookie } });
   assert.equal(de.status, 202);
   await esperar(async () => (await perguntasDe(id)).situacao === 'perguntas', 'não analisou de novo');
+});
+
+test('lê a análise nos formatos que o n8n costuma devolver', () => {
+  const { extrairAnalise } = require('../analise');
+  const a = { perguntas: [], resumo_os: 'ok' };
+  assert.deepEqual(extrairAnalise(JSON.stringify(a)), a);
+  assert.deepEqual(extrairAnalise([{ json: a }]), a);
+  assert.deepEqual(extrairAnalise({ choices: [{ message: { content: JSON.stringify(a) } }] }), a);
+  assert.deepEqual(extrairAnalise({ text: '```json\n' + JSON.stringify(a) + '\n```' }), a);
+  assert.throws(() => extrairAnalise({ outra: 1 }), /formato esperado/);
 });

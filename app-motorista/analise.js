@@ -1,13 +1,17 @@
 'use strict';
-// Análise do relato pela IA (API do Claude), como um mecânico experiente faria:
+// Análise do relato pela IA, como um mecânico experiente faria:
 // 1. confere se o que o motorista falou/escreveu bate com o tipo de defeito marcado;
 // 2. avalia o defeito (causas prováveis, o que inspecionar, risco);
 // 3. pergunta ao motorista o que falta para abrir a OS completa (qual roda, qual poltrona...),
 //    em rodadas, até ter tudo ou chegar ao limite de rodadas.
 //
-// Vai para a Anthropic SÓ TEXTO: carro e tipo do carro, tipo de defeito, se pode seguir, km, local,
+// A IA fica fora deste servidor: ele chama um webhook do n8n (ANALISE_WEBHOOK), e o fluxo do n8n escolhe o
+// modelo (Ollama local, OpenAI, Claude...). O webhook recebe as instruções, o texto do relato e o formato
+// esperado da resposta, e devolve a análise nesse formato. Veja n8n/README.md.
+//
+// Vai para o webhook SÓ TEXTO: carro e tipo do carro, tipo de defeito, se pode seguir, km, local,
 // o texto escrito, a transcrição do áudio e as respostas. Não vão o áudio, a foto, o nome nem a matrícula.
-// Sem chave da API ou sem internet, o app funciona normalmente, só sem a análise.
+// Sem webhook configurado, ou com o n8n fora do ar, o app funciona normalmente, só sem a análise.
 
 const SISTEMA = `Você é um mecânico chefe experiente de uma oficina de ônibus (rodoviários, urbanos e micro-ônibus).
 Os motoristas relatam defeitos pelo celular: marcam um tipo de defeito, dizem se o ônibus pode seguir viagem e contam o que aconteceu por áudio (transcrito automaticamente, pode ter erros de transcrição) ou por texto.
@@ -83,30 +87,37 @@ function esquema(categoriaIds) {
   };
 }
 
+// A resposta do n8n pode vir em formatos diferentes, conforme o nó que respondeu:
+// o objeto da análise, uma lista com ele, { analise }, ou o texto do modelo em output, text ou message.content
+// (como devolve o Ollama), às vezes entre ```json e ```.
+function extrairAnalise(dados) {
+  if (Array.isArray(dados)) return extrairAnalise(dados[0]);
+  if (typeof dados === 'string') {
+    const limpo = dados.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    return extrairAnalise(JSON.parse(limpo));
+  }
+  if (!dados || typeof dados !== 'object') throw new Error('resposta do webhook vazia');
+  if ('perguntas' in dados || 'resumo_os' in dados) return dados;
+  for (const chave of ['analise', 'json', 'output', 'text', 'response', 'content']) {
+    if (dados[chave] !== undefined) return extrairAnalise(dados[chave]);
+  }
+  if (dados.message?.content !== undefined) return extrairAnalise(dados.message.content);
+  if (dados.choices?.[0]?.message?.content !== undefined) return extrairAnalise(dados.choices[0].message.content);
+  throw new Error('resposta do webhook sem a análise no formato esperado');
+}
+
 function criarAnalise({ db, categorias, veiculos, transcricao }) {
-  const desligada = (process.env.ANALISE || '').toLowerCase() === 'off';
-  const modelo = process.env.ANALISE_MODELO || 'claude-opus-5-5';
+  const webhook = (process.env.ANALISE_WEBHOOK || '').trim();
+  const desligada = (process.env.ANALISE || '').toLowerCase() === 'off' || !webhook;
+  const token = (process.env.ANALISE_WEBHOOK_TOKEN || '').trim();
+  const tempoLimite = Math.max(10, Number(process.env.ANALISE_TEMPO_LIMITE) || 300) * 1000;
   const maxRodadas = Math.max(1, Number(process.env.ANALISE_MAX_RODADAS) || 5);
   const nomes = Object.fromEntries(categorias.map((c) => [c.id, c]));
   const tipos = Object.fromEntries(veiculos.map((v) => [v.prefixo, v.tipo]));
-  const formato = { type: 'json_schema', schema: esquema(categorias.map((c) => c.id)) };
+  const formato = esquema(categorias.map((c) => c.id));
 
-  let Anthropic = null;
-  let cliente = null;
-  // desligada | sem_sdk | ativa | sem_chave | sem_conexao
-  let situacao = 'ativa';
-  if (desligada) situacao = 'desligada';
-  else {
-    try {
-      const sdk = require('@anthropic-ai/sdk');
-      Anthropic = sdk.default || sdk;
-      // Credencial: ANTHROPIC_API_KEY (o iniciar.bat lê do arquivo chave-anthropic.txt) ou o login do "ant auth login".
-      cliente = new Anthropic({ timeout: 120 * 1000, maxRetries: 2 });
-    } catch (e) {
-      situacao = 'sem_sdk';
-      console.log(`[análise] pacote da API do Claude não instalado (rode "npm install" na pasta app-motorista): ${e.message}`);
-    }
-  }
+  // desligada | ativa | sem_conexao | erro_webhook
+  let situacao = desligada ? 'desligada' : 'ativa';
 
   const emAndamento = new Set();
   const deNovo = new Set();
@@ -160,23 +171,30 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
     return linhas.join('\n');
   }
 
-  async function chamarIA(pedido) {
-    const resposta = await cliente.beta.messages.create({
-      model: modelo,
-      max_tokens: 16000,
-      // Se o filtro de segurança recusar o pedido, a API tenta de novo em outro modelo.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      thinking: { type: 'adaptive' },
-      output_config: { effort: 'medium', format: formato },
-      system: SISTEMA,
-      messages: [{ role: 'user', content: pedido }],
-    });
-    if (resposta.stop_reason === 'refusal') throw new Error('a IA recusou analisar este relato');
-    if (resposta.stop_reason === 'max_tokens') throw new Error('resposta da IA cortada (limite de tamanho)');
-    const bloco = resposta.content.find((b) => b.type === 'text');
-    if (!bloco) throw new Error('resposta da IA sem texto');
-    return JSON.parse(bloco.text);
+  async function chamarIA(pedido, extra) {
+    let resp;
+    try {
+      resp = await fetch(webhook, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ instrucoes: SISTEMA, pedido, esquema: formato, ...extra }),
+        signal: AbortSignal.timeout(tempoLimite),
+      });
+    } catch (e) {
+      situacao = 'sem_conexao';
+      throw new Error(e.name === 'TimeoutError' ? `o n8n não respondeu em ${tempoLimite / 1000} s` : `não foi possível falar com o n8n (${e.cause?.code || e.message})`);
+    }
+    const corpo = await resp.text();
+    if (!resp.ok) {
+      situacao = 'erro_webhook';
+      throw new Error(`o n8n respondeu com erro ${resp.status}: ${corpo.slice(0, 200)}`);
+    }
+    try {
+      return extrairAnalise(corpo);
+    } catch (e) {
+      situacao = 'erro_webhook';
+      throw new Error(`${e.message}: ${corpo.slice(0, 200)}`);
+    }
   }
 
   // Deixa a saída da IA dentro dos limites que o app espera.
@@ -218,18 +236,16 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
     if (!r || !['pendente', 'erro'].includes(r.analise_status)) return;
     const rodadas = rodadasDe.all(id);
     if (esperandoAudio(r, rodadas)) return; // a transcrição chama de novo quando terminar
-    if (!cliente || situacao === 'desligada') return;
+    if (desligada) return;
 
     const respondidas = rodadas.filter((x) => x.respondido_em).length;
     const ultimaRodada = respondidas + 1 >= maxRodadas;
     let resultado;
     try {
-      resultado = limpar(await chamarIA(montarPedido(r, rodadas)), ultimaRodada);
+      const extra = { relato_id: id, carro: r.veiculo, categoria: r.categoria, rodada: respondidas + 1, max_rodadas: maxRodadas, ultima_rodada: ultimaRodada };
+      resultado = limpar(await chamarIA(montarPedido(r, rodadas), extra), ultimaRodada);
       situacao = 'ativa';
     } catch (e) {
-      const e_ = (nome) => typeof Anthropic[nome] === 'function' && e instanceof Anthropic[nome];
-      if (e_('AuthenticationError') || e_('PermissionDeniedError') || e_('CredentialsError')) situacao = 'sem_chave';
-      else if (e_('APIConnectionError')) situacao = 'sem_conexao';
       db.prepare('UPDATE relatos SET analise_status = ?, analise_erro = ?, analise_tentativas = analise_tentativas + 1 WHERE id = ?')
         .run('erro', String(e.message || e).slice(0, 300), id);
       log(`não foi possível analisar o relato ${id}: ${e.message || e}`);
@@ -265,7 +281,7 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
   // Relatos que ficaram sem análise (servidor reiniciado, sem internet, transcrição que parou): tenta de novo.
   // Só os recentes e ainda abertos, para não gastar com relatos antigos.
   function revisar() {
-    if (!cliente) return;
+    if (desligada) return;
     const limite = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
     const lista = db.prepare(
       `SELECT id FROM relatos WHERE status IN ('novo', 'em_analise') AND recebido_em >= ?
@@ -279,9 +295,8 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
     situacao: () => situacao,
     maxRodadas,
     iniciar() {
-      if (desligada) return log('desligada (ANALISE=off).');
-      if (!cliente) return;
-      log(`ativa (modelo ${modelo}, até ${maxRodadas} rodadas de perguntas).`);
+      if (desligada) return log('desligada: defina ANALISE_WEBHOOK com o endereço do webhook do n8n para analisar os relatos.');
+      log(`ativa (webhook do n8n, até ${maxRodadas} rodadas de perguntas).`);
       revisar();
       relogio = setInterval(revisar, 2 * 60 * 1000);
       relogio.unref();
@@ -303,4 +318,4 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
   };
 }
 
-module.exports = { criarAnalise, SISTEMA };
+module.exports = { criarAnalise, extrairAnalise, SISTEMA };

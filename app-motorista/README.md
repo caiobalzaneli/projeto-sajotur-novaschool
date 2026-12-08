@@ -6,8 +6,14 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
 **Escopo desta versão (decidido em 08/12/2026):**
 - Web app instalável (PWA): abre pelo navegador e pode ser fixado na tela inicial, sem loja de aplicativos.
 - Servidor local, com dados num arquivo SQLite na rede da empresa.
-- Sem IA para interpretar o relato: a interpretação e o agente A1 (pré-OS automática no Auto.Sky) ficam para uma próxima versão.
 - **Transcrição dos áudios com Whisper local** (acrescentada em 08/12/2026): o áudio vira texto no próprio computador do servidor, sem sair da empresa.
+- **Análise do relato pela IA, via webhook do n8n** (acrescentada em 08/12/2026). A IA, como mecânico chefe:
+  - confere se o relato bate com o tipo de defeito marcado;
+  - analisa o defeito;
+  - pergunta ao motorista o que falta para a OS completa (qual roda, qual poltrona...), em rodadas, até ter tudo.
+
+  A IA é escolhida no n8n. Pode ser o Ollama local e gratuito, ou outra. Veja [`n8n/README.md`](n8n/README.md).
+- O agente A1 (pré-OS automática no Auto.Sky) fica para uma próxima versão.
 
 ## O que o app faz
 
@@ -22,16 +28,34 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
   - opcionalmente, km do odômetro e local.
 - **Funciona sem sinal:** o relato fica guardado no celular e é enviado sozinho quando houver internet, sem duplicar.
 - "Meus relatos": o motorista acompanha o andamento (recebido, em análise, OS aberta).
+- **Perguntas da oficina:**
+  - Logo depois do envio, o app mostra "Conferindo se o relato está completo…".
+  - Se faltar algo, as perguntas aparecem na hora. O motorista responde por texto, toca em "Não sei" ou grava um áudio.
+  - Se ele sair da tela, "Meus relatos" ganha um contador vermelho e o botão "Responder perguntas".
 
 **Oficina** (`/painel`, protegido por PIN)
 - Lista de relatos com áudio, foto e as etiquetas "Segurança", "Não pode seguir", "Incompleto" e "Sugestão: defeito simples".
 - **Transcrição automática** de cada áudio, mostrada abaixo do player. Enquanto o texto não fica pronto, aparece "Transcrevendo o áudio…".
+- **Análise da IA** em cada relato:
+  - aviso de relato diferente do tipo marcado;
+  - alerta de segurança;
+  - **resumo pronto para a OS**, com botão de copiar;
+  - informações já levantadas (componente, localização, sintoma...) e o que ainda falta saber;
+  - visão do mecânico (causas prováveis, o que conferir primeiro);
+  - todas as perguntas e respostas, com o áudio da resposta transcrito.
+- Etiquetas da análise: "Aguardando motorista", "Pronto para OS", "Relato diferente do tipo" e "Risco alto (IA)".
+- Botão "Analisar de novo".
 - Registro da situação e do **número da OS no Auto.Sky**.
 - Indicadores da candidata C:
   - relatos completos;
   - tempo do relato até a OS (mediana);
-  - relatos sugeridos como defeito simples.
-- Exportação para Excel (CSV com `;`, pronto para abrir no Excel em português), incluindo a transcrição.
+  - relatos sugeridos como defeito simples;
+  - prontos para a OS, aguardando o motorista e relatos diferentes do tipo marcado.
+- Exportação para Excel (CSV com `;`, pronto para abrir no Excel em português), incluindo:
+  - a transcrição;
+  - o resumo da IA;
+  - as pendências;
+  - as perguntas e respostas.
 
 ## Lista da frota (fora do Git)
 A lista vem do relatório **"Relação de Veículos Cadastrados"** do Auto.Sky, exportado em CSV. Na pasta `app-motorista`, rode:
@@ -47,6 +71,14 @@ node importar-frota.js caminho\do\frota.CSV
 
 ## Logotipo da empresa (fora do Git)
 O logotipo **não fica no repositório**. Para mostrá-lo no cabeçalho do app e do painel, salve o arquivo como `app-motorista/marca/logo.png`, de preferência em branco com fundo transparente. Sem esse arquivo, o cabeçalho mostra só o título. A pasta `marca/` é ignorada pelo Git.
+
+## Análise do relato pela IA (n8n)
+- **Configuração:** cole o endereço do webhook do n8n na linha `set "ANALISE_WEBHOOK="` do `iniciar.bat`. O passo a passo, com um fluxo pronto para o Ollama local, está em [`n8n/README.md`](n8n/README.md).
+- **Ordem:** a análise espera a transcrição do áudio terminar. Por isso, a pergunta pode levar um ou dois minutos para chegar ao celular.
+- **O que vai para o n8n:** só texto. Não vão o áudio, a foto, o nome nem a matrícula. Com uma IA local (Ollama), nada sai da empresa.
+- **Limite de perguntas:** até 3 perguntas por rodada, em até 5 rodadas (`ANALISE_MAX_RODADAS`). Na última rodada, a IA não pergunta mais e lista o que ficou faltando.
+- **É uma ajuda, não uma decisão:** o chefe de oficina confere a análise antes de abrir a OS, principalmente em itens de segurança.
+- **Sem n8n:** sem o webhook ou com o n8n fora do ar, os relatos chegam normalmente. O painel mostra um aviso amarelo, e os relatos sem análise são tentados de novo a cada 2 minutos.
 
 ## Transcrição dos áudios (Whisper local)
 - O `transcrever.py` usa o **faster-whisper**, uma versão leve do Whisper, que é de código aberto e gratuito. O servidor manda os áudios para ele **um de cada vez**.
@@ -68,7 +100,7 @@ Requisitos: **Python 3.10 ou mais novo** e `pip install faster-whisper`. O `inic
 
 ## Como rodar
 
-Requisito: **Node.js 22.5 ou mais novo**. Não precisa instalar nenhum pacote.
+Requisito: **Node.js 22.5 ou mais novo**. Não precisa instalar nenhum pacote. O n8n, que é opcional, roda à parte.
 
 ### No Windows: clique duas vezes em `iniciar.bat`
 O `iniciar.bat` faz tudo sozinho:
@@ -105,6 +137,11 @@ Variáveis opcionais:
 | `PYTHON` | Caminho do Python usado na transcrição | `python` no Windows, `python3` nos outros |
 | `WHISPER_MODELO` | Modelo de voz: `base` (mais rápido), `small` ou `medium` (mais preciso e mais lento) | `small` |
 | `TRANSCRICAO` | `off` desliga a transcrição | ligada |
+| `ANALISE_WEBHOOK` | Endereço do webhook do n8n que faz a análise pela IA (vazio = sem análise) | — |
+| `ANALISE_WEBHOOK_TOKEN` | Segredo enviado como `Authorization: Bearer ...` ao webhook | — |
+| `ANALISE_MAX_RODADAS` | Máximo de rodadas de perguntas ao motorista | `5` |
+| `ANALISE_TEMPO_LIMITE` | Quanto tempo esperar a resposta do n8n, em segundos | `300` |
+| `ANALISE` | `off` desliga a análise | ligada se houver webhook |
 
 Testes:
 
@@ -145,7 +182,9 @@ O navegador do celular só libera o **microfone** em conexão segura (https). O 
 ```
 app-motorista/
 ├── server.js              servidor e API (Node, SQLite embutido)
-├── transcricao.js         fila de transcrição dos áudios
+├── transcricao.js         fila de transcrição dos áudios (relato e respostas)
+├── analise.js             análise do relato pela IA, via webhook do n8n
+├── n8n/                   fluxo de exemplo do n8n (Ollama) e instruções
 ├── certificado.js         gera o certificado https da rede local
 ├── ip-celular.js          escolhe o IP que os celulares devem usar
 ├── transcrever.py         transcrição local (Whisper, via faster-whisper)

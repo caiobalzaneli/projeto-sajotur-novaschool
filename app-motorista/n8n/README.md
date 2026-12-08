@@ -1,0 +1,80 @@
+# Análise do relato pela IA, via n8n
+
+O servidor do app **não fala direto com nenhuma IA**. Quando chega um relato, ou quando o motorista responde às perguntas, ele chama um **webhook do n8n**. O fluxo do n8n usa a IA que você escolher e devolve a análise.
+
+O que acontece com cada relato:
+1. O áudio do motorista é transcrito no próprio computador do servidor, pelo Whisper local, como antes.
+2. O servidor manda para o n8n **só texto**: carro e tipo do carro, tipo de defeito marcado, se pode seguir, km, local, texto escrito, transcrição do áudio e respostas anteriores. Não vão o áudio, a foto, o nome nem a matrícula do motorista.
+3. A IA, no papel de mecânico chefe, faz três coisas:
+   - confere se o relato bate com o tipo marcado;
+   - analisa o defeito;
+   - devolve até 3 perguntas sobre o que falta para a OS, como "Em qual roda?" ou "Qual poltrona?".
+4. O motorista vê as perguntas no celular e responde por texto ou por áudio.
+5. A resposta volta para o n8n, e a rodada se repete até a IA considerar o relato completo, até o limite de 5 rodadas (`ANALISE_MAX_RODADAS`).
+6. O painel mostra a conferência, o resumo pronto para a OS, as informações e pendências, a visão do mecânico e todas as perguntas e respostas.
+
+Sem webhook configurado, ou com o n8n fora do ar, o app funciona como antes, só sem as perguntas. Relatos sem análise são tentados de novo a cada 2 minutos, se forem dos últimos 3 dias e ainda estiverem abertos.
+
+## Fluxo pronto: Ollama (IA local, gratuita)
+
+O arquivo `fluxo-analise-ollama.json` é um fluxo de 3 nós: **Webhook → HTTP Request para o Ollama → Responder ao webhook**.
+
+> O fluxo foi montado no formato de exportação do n8n, mas **ainda não foi importado num n8n de verdade**. Se algum nó vier com erro, confira os campos com a tabela "O que o webhook recebe" abaixo.
+
+1. **Instale o Ollama** (https://ollama.com) no computador do n8n e baixe um modelo bom em português. Por exemplo:
+   ```bash
+   ollama pull qwen2.5:7b
+   ```
+   - Sem placa de vídeo, cada análise pode levar de 30 segundos a alguns minutos.
+   - Com placa de vídeo de 12 GB ou mais, um modelo maior, como `qwen2.5:14b`, faz perguntas melhores.
+2. **No n8n:** Workflows → Import from File → `fluxo-analise-ollama.json`.
+3. No nó **"Ollama (IA local)"**, troque o nome do modelo (`qwen2.5:7b`) se baixou outro. Se o Ollama estiver em outro computador, troque também o endereço `http://localhost:11434`.
+4. **Ative o fluxo** (Active) e copie a **Production URL** do nó "Relato chegou", por exemplo `http://localhost:5678/webhook/relato-defeito`.
+5. **No `iniciar.bat`:** cole o endereço na linha `set "ANALISE_WEBHOOK="` e reinicie o servidor.
+
+**Teste:** mande um relato com o tipo "Freio", sem dizer qual roda. Em até alguns minutos, o celular deve mostrar a pergunta, e o painel, a análise.
+
+### Proteger o webhook (recomendado)
+1. No nó "Relato chegou", em Authentication, escolha **Header Auth**.
+2. Crie a credencial com:
+   - nome `Authorization`;
+   - valor `Bearer <um-segredo-seu>`.
+3. No `iniciar.bat`, coloque o mesmo segredo, sem o "Bearer", em `set "ANALISE_WEBHOOK_TOKEN="`.
+
+## Usar outra IA no n8n (OpenAI, Gemini, Claude...)
+Troque o nó do Ollama pelo nó de chat da IA escolhida. Ele deve receber:
+- **sistema:** `{{ $json.body.instrucoes }}`;
+- **usuário:** `{{ $json.body.pedido }}`.
+
+A resposta precisa estar no formato de `{{ $json.body.esquema }}`. Se o nó tiver "saída estruturada" ou "JSON schema", use esse esquema. Se não tiver, acrescente às instruções: "Responda só com um JSON neste formato: …".
+
+**Atenção:** com uma IA na nuvem, o texto do relato sai da empresa. Confira com o jurídico ou o DPO (LGPD).
+
+## O que o webhook recebe (POST, JSON)
+| Campo | Conteúdo |
+|---|---|
+| `instrucoes` | Papel e regras do mecânico chefe (o "prompt de sistema") |
+| `pedido` | O relato em texto, com as perguntas e respostas anteriores |
+| `esquema` | JSON Schema do formato de resposta esperado |
+| `relato_id`, `carro`, `categoria` | Para registro ou filtros no n8n |
+| `rodada`, `max_rodadas`, `ultima_rodada` | Rodada atual. Na última, a IA não deve perguntar mais nada |
+
+## O que o webhook deve devolver
+O objeto da análise no formato do `esquema`, com estes campos:
+- `coerente`, `divergencia`, `categoria_sugerida`;
+- `analise_mecanica`, `causas_provaveis`, `inspecionar`;
+- `risco` (baixo, medio ou alto), `alerta_seguranca`;
+- `informacoes_os`, com sistema, componente, localização, sintoma, quando ocorre, desde quando e luzes do painel;
+- `pendencias`;
+- `perguntas`, uma lista de `{ pergunta, motivo }`, vazia quando não falta nada;
+- `completo_para_os`, `resumo_os`.
+
+Como o n8n devolve formatos diferentes conforme o nó, o servidor também aceita:
+- a resposta do Ollama inteira, em `message.content`;
+- a da OpenAI, em `choices[0].message.content`;
+- `{ output: "..." }` dos agentes de IA;
+- `{ text: "..." }`;
+- uma lista com o objeto;
+- o JSON entre ```` ```json ````.
+
+**Limite de tempo:** o servidor espera até 5 minutos pela resposta. Para mudar, use `ANALISE_TEMPO_LIMITE`, em segundos.
