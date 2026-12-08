@@ -459,24 +459,112 @@ async function acompanharConferencia(relato, textoEspera) {
   atualizarPerguntasPendentes();
 }
 
+// ---------- Leitura das perguntas em voz alta ----------
+// Usa a voz do próprio celular (síntese de voz do navegador): sem custo, sem programa extra,
+// e o texto não sai do aparelho. Sem voz em português, os botões de ouvir não aparecem.
+const voz = {
+  suportada: 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window,
+  escolhida: null,
+  falando: false,
+  aoMudar: () => {},
+  carregar() {
+    if (!this.suportada) return;
+    const vozes = speechSynthesis.getVoices();
+    this.escolhida = vozes.find((v) => /^pt[-_]BR/i.test(v.lang) && v.localService)
+      || vozes.find((v) => /^pt[-_]BR/i.test(v.lang))
+      || vozes.find((v) => /^pt/i.test(v.lang))
+      || null;
+    // Alguns celulares só listam as vozes depois de um tempo; se a lista vier vazia, tenta assim mesmo em pt-BR.
+    this.semVozPortugues = vozes.length > 0 && !this.escolhida;
+  },
+  disponivel() {
+    return this.suportada && !this.semVozPortugues;
+  },
+  falar(textos) {
+    if (!this.disponivel()) return;
+    this.parar();
+    const lista = (Array.isArray(textos) ? textos : [textos]).filter(Boolean);
+    lista.forEach((texto, i) => {
+      const fala = new SpeechSynthesisUtterance(texto);
+      fala.lang = this.escolhida?.lang || 'pt-BR';
+      try { if (this.escolhida) fala.voice = this.escolhida; } catch { /* usa a voz padrão do idioma */ }
+      fala.rate = 0.95;
+      if (i === 0) fala.onstart = () => this.mudar(true);
+      if (i === lista.length - 1) {
+        fala.onend = () => this.mudar(false);
+        fala.onerror = () => this.mudar(false);
+      }
+      speechSynthesis.speak(fala);
+    });
+  },
+  parar() {
+    if (this.suportada && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
+    this.mudar(false);
+  },
+  mudar(falando) {
+    if (this.falando === falando) return;
+    this.falando = falando;
+    this.aoMudar(falando);
+  },
+};
+
+function textosParaLer(perguntas, relato) {
+  return [
+    `A oficina precisa de mais detalhes sobre o carro ${relato.veiculo}.`,
+    ...perguntas.map((p, i) => `Pergunta ${i + 1}. ${p}`),
+    'Para responder falando, toque em Gravar resposta. Se não souber, toque em Não sei.',
+  ];
+}
+
+function prepararVoz() {
+  if (!voz.suportada) return;
+  voz.carregar();
+  speechSynthesis.addEventListener?.('voiceschanged', () => voz.carregar());
+  const lerSozinho = $('#ler-sozinho');
+  lerSozinho.checked = localStorage.getItem('lerPerguntas') !== 'nao';
+  lerSozinho.addEventListener('change', () => localStorage.setItem('lerPerguntas', lerSozinho.checked ? 'sim' : 'nao'));
+  const botao = $('#btn-ouvir');
+  voz.aoMudar = (falando) => {
+    botao.textContent = falando ? '⏹️ Parar a leitura' : '🔊 Ouvir as perguntas';
+    botao.classList.toggle('falando', falando);
+  };
+  botao.addEventListener('click', () => {
+    if (voz.falando) return voz.parar();
+    if (perguntasAbertas) voz.falar(textosParaLer(perguntasAbertas.perguntas, perguntasAbertas.relato));
+  });
+  // A leitura para quando o motorista começa a gravar, para a voz do celular não entrar na gravação.
+  $('#btn-gravar-resposta').addEventListener('click', () => voz.parar(), true);
+}
+
 function abrirPerguntas(relato, dados) {
   perguntasAbertas = { relato, numero: dados.rodada.numero, perguntas: dados.rodada.perguntas };
   $('#perguntas-relato').textContent = `Carro ${relato.veiculo} · ${nomeCategoria(relato.categoria)}. Responda o que souber. Se não souber, toque em "Não sei".`;
   $('#lista-perguntas').replaceChildren(...dados.rodada.perguntas.map((texto, i) => {
     const caixa = Object.assign(document.createElement('div'), { className: 'pergunta-item' });
     const rotulo = document.createElement('label');
+    const linha = Object.assign(document.createElement('div'), { className: 'linha-pergunta' });
     const pergunta = Object.assign(document.createElement('span'), { className: 'texto-pergunta', textContent: `${i + 1}. ${texto}` });
+    linha.append(pergunta);
+    if (voz.disponivel()) {
+      const ouvir = Object.assign(document.createElement('button'), { type: 'button', className: 'ouvir-uma', textContent: '🔊', title: 'Ouvir esta pergunta' });
+      ouvir.setAttribute('aria-label', `Ouvir a pergunta ${i + 1}`);
+      ouvir.addEventListener('click', (ev) => { ev.preventDefault(); voz.falar(`Pergunta ${i + 1}. ${texto}`); });
+      linha.append(ouvir);
+    }
     const campo = Object.assign(document.createElement('textarea'), { name: `resposta${i}`, rows: 2, maxLength: 500 });
-    rotulo.append(pergunta, campo);
+    rotulo.append(linha, campo);
     const naoSei = Object.assign(document.createElement('button'), { type: 'button', className: 'link nao-sei', textContent: 'Não sei' });
     naoSei.addEventListener('click', () => { campo.value = 'Não sei'; });
     caixa.append(rotulo, naoSei);
     return caixa;
   }));
   $('#resposta-por-audio').hidden = !dados.respostaPorAudio;
+  $('#ou-escreva').hidden = !dados.respostaPorAudio;
+  $('#caixa-ouvir').hidden = !voz.disponivel();
   gravadorResposta.limpar();
   erroPerguntas('');
   mostrarTela('tela-perguntas');
+  if (voz.disponivel() && $('#ler-sozinho').checked) voz.falar(textosParaLer(perguntasAbertas.perguntas, relato));
 }
 
 function erroPerguntas(texto) {
@@ -489,6 +577,7 @@ async function enviarRespostas(e) {
   e.preventDefault();
   if (!perguntasAbertas) return;
   if (gravadorResposta.gravando()) return erroPerguntas('Pare a gravação antes de enviar.');
+  voz.parar();
   const respostas = perguntasAbertas.perguntas.map((_, i) => e.target[`resposta${i}`].value.trim());
   const audio = gravadorResposta.audio;
   if (!audio && !respostas.some(Boolean)) return erroPerguntas('Responda pelo menos uma pergunta ou grave um áudio.');
@@ -583,6 +672,7 @@ async function mostrarMeus() {
 
 // ---------- Navegação ----------
 function mostrarTela(id) {
+  if (id !== 'tela-perguntas') voz.parar();
   if (id !== 'tela-enviado') conferencia++; // para de esperar a conferência do relato
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id;
   for (const b of document.querySelectorAll('#abas button[data-tela]')) b.classList.toggle('ativa', b.dataset.tela === id);
@@ -602,6 +692,7 @@ function iniciar() {
   }, 30000);
 
   prepararGravadores();
+  prepararVoz();
   prepararFoto();
   carregarConfig();
 

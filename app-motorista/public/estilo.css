@@ -125,3 +125,10 @@ summary { cursor: pointer; color: var(--marca); font-weight: 600; margin-bottom:
 .pergunta-item .nao-sei { margin: 0; padding: 4px 0; }
 .item .responder { margin-top: 8px; }
 .item.com-perguntas { border-color: var(--vermelho); }
+.caixa-ouvir { margin-bottom: 18px; }
+.caixa-ouvir .botao { margin-bottom: 10px; }
+.caixa-ouvir .botao.falando { background: var(--marca); color: #fff; }
+.pergunta-item .linha-pergunta { display: flex; align-items: flex-start; gap: 8px; }
+.pergunta-item .linha-pergunta .texto-pergunta { flex: 1; }
+.ouvir-uma { background: var(--marca-clara); border: 0; border-radius: 50%; width: 40px; height: 40px; font-size: 1.1rem; cursor: pointer; flex: none; }
+.ou-escreva { margin-top: -4px; }

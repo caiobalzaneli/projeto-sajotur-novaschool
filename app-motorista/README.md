@@ -31,6 +31,11 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
 - **Perguntas da oficina:**
   - Logo depois do envio, o app mostra "Conferindo se o relato está completo…".
   - Se faltar algo, as perguntas aparecem na hora. O motorista responde por texto, toca em "Não sei" ou grava um áudio.
+  - **Perguntas em voz alta:** o celular lê as perguntas assim que elas chegam. O motorista pode ouvir de novo com "🔊 Ouvir as perguntas" ou com o 🔊 de cada pergunta.
+    - A leitura usa a voz do próprio celular: não tem custo, e o texto não sai do aparelho.
+    - Dá para desligar a leitura automática na própria tela.
+    - A leitura para quando o motorista toca em gravar, para a voz não entrar na gravação.
+    - Sem voz em português no celular, os botões de ouvir não aparecem.
   - Se ele sair da tela, "Meus relatos" ganha um contador vermelho e o botão "Responder perguntas".
 
 **Oficina** (`/painel`, protegido por PIN)
