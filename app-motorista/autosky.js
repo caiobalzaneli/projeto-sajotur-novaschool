@@ -41,6 +41,7 @@ function lerConfig(arquivo) {
     gravar: c.gravar === true, // false: o robô para antes do Gravar e uma pessoa confere
     canal: c.navegador === undefined ? 'msedge' : c.navegador,
     escala: Number(c.zoom || 0.9),
+    oculto: c.oculto === true, // navegador sem janela (testes)
     sequencia: Array.isArray(c.sequencia) && c.sequencia.length ? c.sequencia : robo.SEQUENCIA_PADRAO,
     seletorTela: c.seletor_tela || '#JWTS_myCanvas',
     cliqueFoco: c.clique_foco === null ? null : { x: 300, doFundo: 15, ...(c.clique_foco || {}) },
@@ -71,8 +72,11 @@ function criarAutosky({
   const ligado = Boolean(cfg && cfg.endereco && cfg.garagem && cfg.responsavel) && (process.env.AUTOSKY || '').toLowerCase() !== 'off';
   if (cfg && !ligado && !erroConfig) erroConfig = 'config/autosky.json incompleto: preencha endereco, garagem e responsavel.';
 
-  const chave = process.env.OPENROUTER_API_KEY || '';
-  const urlIA = process.env.OPENROUTER_URL || `${(process.env.LLM_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, '')}/chat/completions`;
+  // AUTOSKY_VISAO_URL: outro endereço para a leitura da tela (o simulador de demonstração tem a sua, sem custo).
+  const urlVisao = process.env.AUTOSKY_VISAO_URL || '';
+  // A chave do OpenRouter só vai para o OpenRouter: com outro endereço, usa AUTOSKY_VISAO_CHAVE (ou nenhuma).
+  const chave = urlVisao ? process.env.AUTOSKY_VISAO_CHAVE || 'demonstracao' : process.env.OPENROUTER_API_KEY || '';
+  const urlIA = urlVisao || process.env.OPENROUTER_URL || `${(process.env.LLM_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, '')}/chat/completions`;
   const modeloVisao = process.env.AUTOSKY_MODELO_VISAO ?? 'google/gemini-2.5-flash';
   const leitor = lerTela !== undefined ? lerTela
     : (process.env.AUTOSKY_VISAO || '').toLowerCase() === 'off' ? null
@@ -81,7 +85,7 @@ function criarAutosky({
   if (cfg && !leitor) cfg.gravar = false;
 
   const navegador = ligado && !abrirPagina
-    ? robo.criarNavegador({ endereco: cfg.endereco, perfilDir, canal: cfg.canal, escala: cfg.escala, log })
+    ? robo.criarNavegador({ endereco: cfg.endereco, perfilDir, canal: cfg.canal, escala: cfg.escala, oculto: cfg.oculto, log })
     : null;
   const abrir = abrirPagina || (() => navegador.abrir());
 
@@ -273,7 +277,7 @@ function criarAutosky({
     },
     iniciar() {
       if (!ligado) return log(erroConfig ? `desligado: ${erroConfig}` : 'desligado (sem config/autosky.json). O nº da OS é registrado à mão no painel.');
-      log(`ligado: ${cfg.gravar ? 'grava a OS sozinho' : 'preenche a OS e para antes do Gravar, para uma pessoa conferir'}${leitor ? `; confere a tela pela IA (${modeloVisao})` : '; sem leitura da tela (AUTOSKY_VISAO=off ou sem chave do OpenRouter)'}.`);
+      log(`ligado: ${cfg.gravar ? 'grava a OS sozinho' : 'preenche a OS e para antes do Gravar, para uma pessoa conferir'}${leitor ? `; confere a tela pela IA (${urlVisao ? `leitura em ${urlVisao}` : modeloVisao})` : '; sem leitura da tela (AUTOSKY_VISAO=off ou sem chave do OpenRouter)'}.`);
       setImmediate(() => processarFila().catch((e) => log(`erro na fila: ${e.message}`)));
     },
     async parar() {
