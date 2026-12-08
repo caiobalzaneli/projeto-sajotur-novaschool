@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title Sajotur - Relato de defeito
+title Relato de defeito
 cd /d "%~dp0"
 
 rem ===== Configuracao =====
@@ -12,7 +12,7 @@ rem =========================
 
 echo.
 echo  ==========================================
-echo    Sajotur - Relato de defeito (servidor)
+echo    Relato de defeito (servidor)
 echo  ==========================================
 echo.
 

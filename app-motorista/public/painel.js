@@ -2,6 +2,16 @@
 // Painel da oficina: recebe os relatos, mostra a sugestão de "defeito simples" (D3) e registra a OS aberta no Auto.Sky.
 
 const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
+
+// Logotipo da empresa: fica em marca/logo.png, fora do Git. Sem o arquivo, o cabeçalho mostra só o título.
+(() => {
+  const img = document.querySelector('.logo-empresa');
+  if (!img) return;
+  const mostrar = () => { img.hidden = !(img.complete && img.naturalWidth > 0); };
+  img.addEventListener('load', mostrar);
+  img.addEventListener('error', mostrar);
+  mostrar();
+})();
 let categorias = {};
 
 function dataHora(iso) {

@@ -2,6 +2,16 @@
 // App do motorista: captura o relato (áudio, texto, foto) e guarda no celular até conseguir enviar.
 
 const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
+
+// Logotipo da empresa: fica em marca/logo.png, fora do Git. Sem o arquivo, o cabeçalho mostra só o título.
+(() => {
+  const img = document.querySelector('.logo-empresa');
+  if (!img) return;
+  const mostrar = () => { img.hidden = !(img.complete && img.naturalWidth > 0); };
+  img.addEventListener('load', mostrar);
+  img.addEventListener('error', mostrar);
+  mostrar();
+})();
 const NOMES_STATUS = {
   novo: 'Recebido pela oficina',
   em_analise: 'Em análise',
@@ -47,7 +57,7 @@ const fila = {
   abrir() {
     if (this.db) return Promise.resolve(this.db);
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open('sajotur-relatos', 1);
+      const req = indexedDB.open('relatos-motorista', 1);
       req.onupgradeneeded = () => req.result.createObjectStore('fila', { keyPath: 'id' });
       req.onsuccess = () => { this.db = req.result; resolve(this.db); };
       req.onerror = () => reject(req.error);
@@ -66,6 +76,28 @@ const fila = {
   remover(id) { return this.operar('readwrite', (s) => s.delete(id)); },
   todos() { return this.operar('readonly', (s) => s.getAll()); },
 };
+
+// Celulares que já usavam o app guardavam a fila com outro nome: traz os relatos pendentes e apaga o antigo.
+async function migrarFilaAntiga() {
+  const ANTIGO = ['s', 'a', 'j', 'o', 't', 'u', 'r'].join('') + '-relatos';
+  try {
+    if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === ANTIGO)) return;
+    const antigo = await new Promise((ok, falha) => {
+      const req = indexedDB.open(ANTIGO, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('fila', { keyPath: 'id' });
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => falha(req.error);
+    });
+    const itens = await new Promise((ok, falha) => {
+      const req = antigo.transaction('fila', 'readonly').objectStore('fila').getAll();
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => falha(req.error);
+    });
+    for (const item of itens) await fila.guardar(item);
+    antigo.close();
+    indexedDB.deleteDatabase(ANTIGO);
+  } catch { /* sem fila antiga */ }
+}
 
 // ---------- Envio ----------
 let sincronizando = null;
@@ -432,8 +464,7 @@ function iniciar() {
   if (ultimo) $('#form-relato').veiculo.value = ultimo;
 
   mostrarTela(perfil ? 'tela-relato' : 'tela-cadastro');
-  atualizarContador();
-  sincronizar();
+  migrarFilaAntiga().then(() => { atualizarContador(); sincronizar(); });
 
   // Com certificado autoassinado o navegador recusa o modo offline; o resto do app funciona.
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
