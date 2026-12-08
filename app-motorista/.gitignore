@@ -3,3 +3,4 @@ node_modules/
 *.pem
 pin-painel.txt
 certificado/
+endereco-celular.txt
