@@ -125,10 +125,14 @@
       <h1>A oficina precisa de mais detalhes</h1>
       <form id="form-perguntas" class="cartao" novalidate>
         <p id="perguntas-relato" class="dica"></p>
-        <div id="lista-perguntas"></div>
+        <div id="caixa-ouvir" class="caixa-ouvir" hidden>
+          <button type="button" id="btn-ouvir" class="botao secundario">🔊 Ouvir as perguntas</button>
+          <label class="marcar"><input type="checkbox" id="ler-sozinho"> Ler as perguntas em voz alta assim que chegarem</label>
+        </div>
 
         <fieldset id="resposta-por-audio">
-          <legend>Prefere falar? Grave um áudio respondendo</legend>
+          <legend>Responda falando</legend>
+          <p class="dica">Toque em gravar, fale as respostas na ordem e toque de novo para parar.</p>
           <div class="gravador">
             <button type="button" id="btn-gravar-resposta" class="botao gravar">🎙️ Gravar resposta</button>
             <span id="tempo-gravacao-resposta" class="tempo" hidden>0:00</span>
@@ -139,6 +143,9 @@
             <button type="button" class="link" id="btn-apagar-audio-resposta">Apagar áudio</button>
           </div>
         </fieldset>
+
+        <p id="ou-escreva" class="dica ou-escreva">Ou escreva as respostas:</p>
+        <div id="lista-perguntas"></div>
 
         <p id="erro-perguntas" class="erro" role="alert" hidden></p>
         <button class="botao principal" type="submit">Enviar respostas</button>
