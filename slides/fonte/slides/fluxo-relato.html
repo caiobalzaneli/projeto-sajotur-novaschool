@@ -1,0 +1,32 @@
+<section id="fluxo-relato" class="rodape">
+<h2 class="titulo-diagrama">Fluxograma 1 · Do relato à OS no Auto.Sky (protótipo funcionando)</h2>
+<div class="host">
+<!-- A1 0,0,320,120  A2 448,0  A3 896,0  A4 1344,0 | B3 896,290  B4 1344,290 | C1 0,580  C2 448,580  C3 896,580  C4 1344,580 (todos 320x120) -->
+<p class="n ev" style="left:0px; top:0px; width:320px; height:120px">1 · Defeito na viagem</p>
+<p class="n" style="left:448px; top:0px; width:320px; height:120px">2 · Motorista relata no app: voz, texto e foto</p>
+<p class="n ia" style="left:896px; top:0px; width:320px; height:120px">3 · Áudio vira texto no próprio servidor</p>
+<p class="n ia" style="left:1344px; top:0px; width:320px; height:120px">4 · IA “mecânico chefe” confere e analisa</p>
+<p class="n" style="left:896px; top:290px; width:320px; height:120px">5 · Motorista responde por voz ou texto</p>
+<p class="n dec" style="left:1344px; top:290px; width:320px; height:120px">Falta informação para a OS?</p>
+<p class="n ev" style="left:0px; top:580px; width:320px; height:120px">9 · OS aberta, com número e horário</p>
+<p class="n ia" style="left:448px; top:580px; width:320px; height:120px">8 · Robô lança a OS no Auto.Sky</p>
+<p class="n" style="left:896px; top:580px; width:320px; height:120px">7 · Oficina revisa e aprova no painel</p>
+<p class="n ia" style="left:1344px; top:580px; width:320px; height:120px">6 · Resumo pronto para a OS no painel</p>
+<x-connector x1="320" y1="60" x2="448" y2="60" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="768" y1="60" x2="896" y2="60" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1216" y1="60" x2="1344" y2="60" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1504" y1="120" x2="1504" y2="290" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1344" y1="350" x2="1216" y2="350" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1056" y1="290" x2="1056" y2="205" head="none" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1056" y1="205" x2="1424" y2="205" head="none" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1424" y1="205" x2="1424" y2="120" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1504" y1="410" x2="1504" y2="580" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1344" y1="640" x2="1216" y2="640" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="896" y1="640" x2="768" y2="640" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="448" y1="640" x2="320" y2="640" style="color:#14213D; border-width:3px"></x-connector>
+<p class="rotulo-seta" style="left:1240px; top:300px; width:80px">Sim</p>
+<p class="rotulo-seta" style="left:1520px; top:478px; width:80px">Não</p>
+</div>
+<div class="legenda"><div class="cor ev"></div><p>Evento</p><div class="cor"></div><p>Pessoa</p><div class="cor ia"></div><p>IA ou robô</p><div class="cor dec"></div><p>Decisão</p><p class="frase">As perguntas voltam para a IA até a OS ficar completa, em no máximo 5 rodadas.</p></div>
+<aside>Este é o fluxo que já funciona no protótipo. O motorista relata pelo celular; o áudio é transcrito no próprio computador do servidor; a IA, no papel de mecânico chefe, confere se o relato bate com o tipo marcado e pergunta o que falta (qual roda, qual poltrona). Quando está completo, o painel mostra o resumo; a oficina aprova e o robô lança a OS no Auto.Sky, parando antes do Gravar para conferência. Só texto vai para a IA: nome, matrícula, áudio e foto não saem da empresa.</aside>
+</section>

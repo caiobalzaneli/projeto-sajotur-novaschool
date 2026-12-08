@@ -1,0 +1,31 @@
+<section id="fluxo-preditiva" class="rodape">
+<h2 class="titulo-diagrama">Fluxograma 3 · Prever a falha e a peça antes da quebra</h2>
+<div class="host">
+<!-- colunas 0,346,692,1038,1384 (largura 280) | linhas 0,255,510 (altura 110) -->
+<p class="n ev" style="left:0px; top:0px; width:280px; height:110px">Km rodado ou OS nova</p>
+<p class="n ia" style="left:346px; top:0px; width:280px; height:110px">Prever a falha de cada veículo</p>
+<p class="n dec" style="left:692px; top:0px; width:280px; height:110px">Risco alto?</p>
+<p class="n ia" style="left:1038px; top:0px; width:280px; height:110px">Sim: agente propõe preventiva, data e peças</p>
+<p class="n" style="left:1384px; top:0px; width:280px; height:110px">Chefe aprova: carro sai de operação</p>
+<p class="n ia" style="left:346px; top:255px; width:280px; height:110px">Prever a demanda de peças</p>
+<p class="n" style="left:692px; top:255px; width:280px; height:110px">Não: segue monitorando</p>
+<p class="n ia" style="left:346px; top:510px; width:280px; height:110px">Agente sugere a reposição</p>
+<p class="n dec" style="left:692px; top:510px; width:280px; height:110px">Baixo valor e uso frequente?</p>
+<p class="n ia" style="left:1038px; top:510px; width:280px; height:110px">Sim: pedido automático</p>
+<p class="n" style="left:1384px; top:510px; width:280px; height:110px">Não: comprador aprova</p>
+<x-connector x1="280" y1="55" x2="346" y2="55" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="626" y1="55" x2="692" y2="55" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="972" y1="55" x2="1038" y2="55" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1318" y1="55" x2="1384" y2="55" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="832" y1="110" x2="832" y2="255" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="486" y1="110" x2="486" y2="255" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="486" y1="365" x2="486" y2="510" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="626" y1="565" x2="692" y2="565" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="972" y1="565" x2="1038" y2="565" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="832" y1="620" x2="832" y2="664" head="none" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="832" y1="664" x2="1524" y2="664" head="none" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1524" y1="664" x2="1524" y2="620" style="color:#14213D; border-width:3px"></x-connector>
+</div>
+<div class="legenda"><div class="cor ev"></div><p>Evento</p><div class="cor"></div><p>Pessoa</p><div class="cor ia"></div><p>IA ou agente</p><div class="cor dec"></div><p>Decisão</p><p class="frase">Nada tira um carro de operação nem compra fora dos limites sem aprovação.</p></div>
+<aside>Linha de cima, manutenção preditiva: a cada km ou OS nova, o modelo estima o risco de falha por veículo. Com risco alto, o agente propõe a preventiva, mas sempre o chefe decide, porque o carro sai de operação. Linha de baixo, peças: a mesma previsão alimenta a demanda de peças; o agente sugere a reposição e só faz pedido automático para itens de baixo valor e consumo frequente, dentro dos limites de Suprimentos. Na fase 2, tudo isso roda "em sombra", comparado com a realidade, sem acionar ninguém.</aside>
+</section>

@@ -1,0 +1,13 @@
+{"v":5,"createdOnFiles":{"v":1,"at":"2026-12-08T18:15:35Z"},"lists":"css","format":{"v":1,"shared":["project/deck.css"]},
+"title":"Manutenção preditiva e cadeia digital da OS · Apresentação do projeto",
+"order":["capa","problema","hoje","frentes","fluxo-relato","fluxo-oficina","fluxo-preditiva","pronto","autonomia","fases","indicadores","riscos","proximos"],
+"cover":"capa",
+"sections":{
+"s1":{"description":"Por que mudar: os números da manutenção e o processo de hoje","start":"capa"},
+"s2":{"description":"O processo futuro em três fluxogramas: relato, oficina e previsão","start":"frentes"},
+"s3":{"description":"O que o protótipo já faz","start":"pronto"},
+"s4":{"description":"Governança, fases, metas, riscos e próximos passos","start":"autonomia"}},
+"faces":{
+"space-grotesk":{"family":"Space Grotesk","href":"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap"},
+"inter":{"family":"Inter","href":"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap"}},
+"designSystems":[]}

@@ -1,0 +1,28 @@
+<section id="fluxo-oficina" class="rodape">
+<h2 class="titulo-diagrama">Fluxograma 2 · Da OS ao carro liberado, sem papel</h2>
+<div class="host">
+<!-- A1 0,0  A2 448,0  A3 896,0  A4 1344,0 | B3 896,290 | C1 0,580  C2 448,580  C3 896,580  C4 1344,580 (todos 320x120) -->
+<p class="n" style="left:0px; top:0px; width:320px; height:120px">1 · Mecânico diagnostica e confirma a peça</p>
+<p class="n ia" style="left:448px; top:0px; width:320px; height:120px">2 · Requisição digital já vinculada à OS</p>
+<p class="n dec" style="left:896px; top:0px; width:320px; height:120px">Tem a peça no estoque?</p>
+<p class="n" style="left:1344px; top:0px; width:320px; height:120px">3 · Reparo</p>
+<p class="n ia" style="left:896px; top:290px; width:320px; height:120px">Compra urgente: agente e comprador</p>
+<p class="n ev" style="left:0px; top:580px; width:320px; height:120px">Carro liberado</p>
+<p class="n ia" style="left:448px; top:580px; width:320px; height:120px">6 · Aprender: dados voltam para as previsões</p>
+<p class="n" style="left:896px; top:580px; width:320px; height:120px">5 · Auxiliar fecha a OS no Auto.Sky</p>
+<p class="n" style="left:1344px; top:580px; width:320px; height:120px">4 · Chefe aprova o fechamento com assinatura digital</p>
+<x-connector x1="320" y1="60" x2="448" y2="60" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="768" y1="60" x2="896" y2="60" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1216" y1="60" x2="1344" y2="60" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1056" y1="120" x2="1056" y2="290" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1216" y1="350" x2="1504" y2="120" route="hv" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1600" y1="120" x2="1600" y2="580" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="1344" y1="640" x2="1216" y2="640" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="896" y1="640" x2="768" y2="640" style="color:#14213D; border-width:3px"></x-connector>
+<x-connector x1="448" y1="640" x2="320" y2="640" style="color:#14213D; border-width:3px"></x-connector>
+<p class="rotulo-seta" style="left:1240px; top:8px; width:80px">Sim</p>
+<p class="rotulo-seta" style="left:1072px; top:188px; width:80px">Não</p>
+</div>
+<div class="legenda"><div class="cor ev"></div><p>Evento</p><div class="cor"></div><p>Pessoa</p><div class="cor ia"></div><p>IA, agente ou automação</p><div class="cor dec"></div><p>Decisão</p><p class="frase">A peça já sai vinculada à OS: acaba o lançamento tardio.</p></div>
+<aside>A requisição digital nasce ligada à OS, o que ataca diretamente as peças sem OS. A compra urgente vira exceção, com um agente que busca o fornecedor mais rápido dentro de um valor limite. O chefe aprova o fechamento com assinatura digital e o auxiliar fecha a OS no Auto.Sky; não há fechamento autônomo. Os dados do reparo realimentam as previsões.</aside>
+</section>
