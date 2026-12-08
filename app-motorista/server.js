@@ -1,0 +1,426 @@
+'use strict';
+// Servidor do protótipo "Relato de defeito" (etapa G1 do TO-BE).
+// Sem dependências externas: usa apenas módulos do Node (>= 22.5), incluindo o SQLite embutido.
+
+const http = require('node:http');
+const https = require('node:https');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+const PORT = Number(process.env.PORT || 3000);
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
+const MEDIA_DIR = path.join(DATA_DIR, 'midia');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const CONFIG_DIR = path.join(__dirname, 'config');
+const PAINEL_PIN = process.env.PAINEL_PIN || '';
+const MAX_BODY = 25 * 1024 * 1024; // áudio de até 2 min + foto reduzida, em base64
+
+// ---------- Configuração ----------
+function lerJson(nome) {
+  return JSON.parse(fs.readFileSync(path.join(CONFIG_DIR, nome), 'utf8'));
+}
+const categorias = lerJson('categorias.json');
+const defeitosSimples = new Set(lerJson('defeitos-simples.json'));
+const veiculos = lerJson('veiculos.json');
+const categoriaIds = new Set(categorias.map((c) => c.id));
+
+// ---------- Banco ----------
+fs.mkdirSync(MEDIA_DIR, { recursive: true });
+const db = new DatabaseSync(path.join(DATA_DIR, 'relatos.db'));
+db.exec(`
+  CREATE TABLE IF NOT EXISTS relatos (
+    id TEXT PRIMARY KEY,
+    matricula TEXT NOT NULL,
+    motorista TEXT,
+    veiculo TEXT NOT NULL,
+    km INTEGER,
+    local TEXT,
+    categoria TEXT NOT NULL,
+    pode_seguir INTEGER,
+    descricao TEXT,
+    audio TEXT,
+    foto TEXT,
+    sugestao_simples INTEGER NOT NULL DEFAULT 0,
+    completo INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'novo',
+    numero_os TEXT,
+    observacao TEXT,
+    criado_em TEXT NOT NULL,
+    recebido_em TEXT NOT NULL,
+    os_aberta_em TEXT,
+    atualizado_em TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_relatos_matricula ON relatos (matricula);
+  CREATE INDEX IF NOT EXISTS idx_relatos_recebido ON relatos (recebido_em);
+`);
+
+const STATUS = ['novo', 'em_analise', 'os_aberta', 'descartado'];
+
+// ---------- Utilidades HTTP ----------
+const TIPOS = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.webm': 'audio/webm',
+  '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.mp3': 'audio/mpeg',
+  '.aac': 'audio/aac',
+  '.wav': 'audio/wav',
+};
+const AUDIO_EXT = { 'audio/webm': '.webm', 'audio/ogg': '.ogg', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/aac': '.aac', 'audio/wav': '.wav' };
+const IMAGEM_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+
+function cabecalhosSeguranca(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'"
+  );
+}
+
+function enviarJson(res, status, corpo) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(corpo));
+}
+
+function erro(res, status, mensagem) {
+  enviarJson(res, status, { erro: mensagem });
+}
+
+function lerCorpo(req) {
+  return new Promise((resolve, reject) => {
+    let tamanho = 0;
+    const partes = [];
+    req.on('data', (parte) => {
+      tamanho += parte.length;
+      if (tamanho > MAX_BODY) {
+        reject(Object.assign(new Error('Relato grande demais'), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      partes.push(parte);
+    });
+    req.on('end', () => {
+      try {
+        resolve(partes.length ? JSON.parse(Buffer.concat(partes).toString('utf8')) : {});
+      } catch {
+        reject(Object.assign(new Error('JSON inválido'), { status: 400 }));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function lerCookies(req) {
+  const saida = {};
+  for (const par of (req.headers.cookie || '').split(';')) {
+    const i = par.indexOf('=');
+    if (i > 0) saida[par.slice(0, i).trim()] = decodeURIComponent(par.slice(i + 1).trim());
+  }
+  return saida;
+}
+
+// ---------- Painel: sessão por PIN ----------
+const sessoes = new Map(); // token -> expira em (ms)
+const DURACAO_SESSAO = 12 * 60 * 60 * 1000;
+
+function pinConfere(pin) {
+  if (!PAINEL_PIN || typeof pin !== 'string') return false;
+  const a = crypto.createHash('sha256').update(pin).digest();
+  const b = crypto.createHash('sha256').update(PAINEL_PIN).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function sessaoValida(req) {
+  const token = lerCookies(req).painel;
+  if (!token) return false;
+  const expira = sessoes.get(token);
+  if (!expira || expira < Date.now()) {
+    sessoes.delete(token);
+    return false;
+  }
+  return true;
+}
+
+// ---------- Regras do relato ----------
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function texto(valor, max) {
+  if (valor === undefined || valor === null) return null;
+  const t = String(valor).trim();
+  return t ? t.slice(0, max) : null;
+}
+
+function salvarMidia(id, tipo, midia, extensoes) {
+  if (!midia || !midia.data) return null;
+  const mime = String(midia.mime || '').split(';')[0].trim().toLowerCase();
+  const ext = extensoes[mime];
+  if (!ext) throw Object.assign(new Error(`Formato de ${tipo} não aceito: ${mime || 'desconhecido'}`), { status: 400 });
+  const bytes = Buffer.from(String(midia.data), 'base64');
+  if (!bytes.length) return null;
+  const nome = `${id}-${tipo}${ext}`;
+  fs.writeFileSync(path.join(MEDIA_DIR, nome), bytes);
+  return nome;
+}
+
+// Sugestão para o gateway D3 ("defeito simples?"): regra determinística.
+// A lista oficial de defeitos simples ainda será definida (questão 16); o chefe de oficina confirma.
+function sugereSimples(categoria, podeSeguir) {
+  return defeitosSimples.has(categoria) && podeSeguir === 1 ? 1 : 0;
+}
+
+// Indicador "% de OS completas" (candidata C): hipótese de completude a validar com a oficina.
+function estaCompleto(r) {
+  return r.veiculo && r.categoria && (r.descricao || r.audio) && r.pode_seguir !== null ? 1 : 0;
+}
+
+function receberRelato(corpo) {
+  const id = String(corpo.id || '');
+  if (!UUID.test(id)) throw Object.assign(new Error('Identificador do relato inválido'), { status: 400 });
+
+  const existente = db.prepare('SELECT id, status, sugestao_simples FROM relatos WHERE id = ?').get(id);
+  if (existente) return { ...existente, repetido: true }; // reenvio após falta de sinal
+
+  const matricula = texto(corpo.matricula, 20);
+  const veiculo = texto(corpo.veiculo, 20);
+  const categoria = texto(corpo.categoria, 40);
+  if (!matricula) throw Object.assign(new Error('Informe a matrícula'), { status: 400 });
+  if (!veiculo) throw Object.assign(new Error('Informe o carro'), { status: 400 });
+  if (!categoria || !categoriaIds.has(categoria)) throw Object.assign(new Error('Escolha o tipo de defeito'), { status: 400 });
+
+  let km = null;
+  if (corpo.km !== undefined && corpo.km !== null && corpo.km !== '') {
+    km = Number(corpo.km);
+    if (!Number.isInteger(km) || km < 0 || km > 9999999) throw Object.assign(new Error('Km inválido'), { status: 400 });
+  }
+  const podeSeguir = corpo.podeSeguir === true ? 1 : corpo.podeSeguir === false ? 0 : null;
+
+  const agora = new Date().toISOString();
+  const criado = new Date(corpo.criadoEm);
+  const criadoEm = Number.isNaN(criado.getTime()) || criado.getTime() > Date.now() + 5 * 60 * 1000 ? agora : criado.toISOString();
+
+  const audio = salvarMidia(id, 'audio', corpo.audio, AUDIO_EXT);
+  const foto = salvarMidia(id, 'foto', corpo.foto, IMAGEM_EXT);
+
+  const r = {
+    id,
+    matricula,
+    motorista: texto(corpo.motorista, 80),
+    veiculo: veiculo.toUpperCase(),
+    km,
+    local: texto(corpo.local, 120),
+    categoria,
+    pode_seguir: podeSeguir,
+    descricao: texto(corpo.descricao, 2000),
+    audio,
+    foto,
+  };
+  r.sugestao_simples = sugereSimples(categoria, podeSeguir);
+  r.completo = estaCompleto(r);
+
+  db.prepare(
+    `INSERT INTO relatos (id, matricula, motorista, veiculo, km, local, categoria, pode_seguir, descricao, audio, foto,
+      sugestao_simples, completo, status, criado_em, recebido_em, atualizado_em)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'novo', ?, ?, ?)`
+  ).run(r.id, r.matricula, r.motorista, r.veiculo, r.km, r.local, r.categoria, r.pode_seguir, r.descricao, r.audio, r.foto,
+    r.sugestao_simples, r.completo, criadoEm, agora, agora);
+
+  return { id, status: 'novo', sugestao_simples: r.sugestao_simples, repetido: false };
+}
+
+function atualizarRelato(id, corpo) {
+  const atual = db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
+  if (!atual) throw Object.assign(new Error('Relato não encontrado'), { status: 404 });
+
+  const status = corpo.status === undefined ? atual.status : String(corpo.status);
+  if (!STATUS.includes(status)) throw Object.assign(new Error('Status inválido'), { status: 400 });
+  const numeroOS = corpo.numeroOS === undefined ? atual.numero_os : texto(corpo.numeroOS, 30);
+  const observacao = corpo.observacao === undefined ? atual.observacao : texto(corpo.observacao, 500);
+  if (status === 'os_aberta' && !numeroOS) throw Object.assign(new Error('Informe o número da OS no Auto.Sky'), { status: 400 });
+
+  const agora = new Date().toISOString();
+  const osAbertaEm = status === 'os_aberta' ? atual.os_aberta_em || agora : atual.os_aberta_em;
+  db.prepare('UPDATE relatos SET status = ?, numero_os = ?, observacao = ?, os_aberta_em = ?, atualizado_em = ? WHERE id = ?')
+    .run(status, numeroOS, observacao, osAbertaEm, agora, id);
+  return db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
+}
+
+function mediana(valores) {
+  if (!valores.length) return null;
+  const v = [...valores].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+
+function indicadores() {
+  const linhas = db.prepare('SELECT categoria, completo, status, sugestao_simples, criado_em, os_aberta_em FROM relatos').all();
+  const tempos = linhas
+    .filter((l) => l.os_aberta_em)
+    .map((l) => (new Date(l.os_aberta_em) - new Date(l.criado_em)) / 60000)
+    .filter((m) => m >= 0);
+  const porCategoria = {};
+  for (const l of linhas) porCategoria[l.categoria] = (porCategoria[l.categoria] || 0) + 1;
+  return {
+    total: linhas.length,
+    completos: linhas.filter((l) => l.completo).length,
+    pendentes: linhas.filter((l) => l.status === 'novo' || l.status === 'em_analise').length,
+    osAbertas: linhas.filter((l) => l.status === 'os_aberta').length,
+    sugestaoSimples: linhas.filter((l) => l.sugestao_simples).length,
+    medianaMinutosRelatoOS: mediana(tempos),
+    porCategoria,
+  };
+}
+
+function celulaCsv(valor) {
+  if (valor === null || valor === undefined) return '';
+  let t = String(valor);
+  if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`; // evita fórmulas ao abrir no Excel
+  return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+}
+
+function exportarCsv() {
+  const nomes = Object.fromEntries(categorias.map((c) => [c.id, c.nome]));
+  const linhas = db.prepare('SELECT * FROM relatos ORDER BY recebido_em').all();
+  const cab = ['id', 'relato_em', 'recebido_em', 'matricula', 'motorista', 'carro', 'km', 'local', 'tipo_defeito', 'pode_seguir',
+    'descricao', 'tem_audio', 'tem_foto', 'sugestao_defeito_simples', 'completo', 'status', 'numero_os', 'os_aberta_em', 'observacao'];
+  const corpo = linhas.map((r) => [
+    r.id, r.criado_em, r.recebido_em, r.matricula, r.motorista, r.veiculo, r.km, r.local, nomes[r.categoria] || r.categoria,
+    r.pode_seguir === null ? '' : r.pode_seguir ? 'sim' : 'não', r.descricao, r.audio ? 'sim' : 'não', r.foto ? 'sim' : 'não',
+    r.sugestao_simples ? 'sim' : 'não', r.completo ? 'sim' : 'não', r.status, r.numero_os, r.os_aberta_em, r.observacao,
+  ].map(celulaCsv).join(';'));
+  return '﻿' + [cab.join(';'), ...corpo].join('\r\n') + '\r\n';
+}
+
+// ---------- Arquivos estáticos ----------
+function servirArquivo(res, base, relativo, cache) {
+  const alvo = path.normalize(path.join(base, relativo));
+  if (!alvo.startsWith(base + path.sep)) return erro(res, 404, 'Não encontrado');
+  fs.stat(alvo, (e, st) => {
+    if (e || !st.isFile()) return erro(res, 404, 'Não encontrado');
+    res.writeHead(200, {
+      'Content-Type': TIPOS[path.extname(alvo).toLowerCase()] || 'application/octet-stream',
+      'Content-Length': st.size,
+      'Cache-Control': cache,
+    });
+    fs.createReadStream(alvo).pipe(res);
+  });
+}
+
+// ---------- Rotas ----------
+async function rotear(req, res) {
+  cabecalhosSeguranca(res);
+  const url = new URL(req.url, 'http://localhost');
+  const rota = url.pathname;
+  const metodo = req.method;
+
+  if (rota === '/api/config' && metodo === 'GET') {
+    return enviarJson(res, 200, { categorias, veiculos, defeitosSimples: [...defeitosSimples] });
+  }
+
+  if (rota === '/api/relatos' && metodo === 'POST') {
+    const resultado = receberRelato(await lerCorpo(req));
+    return enviarJson(res, resultado.repetido ? 200 : 201, resultado);
+  }
+
+  // O motorista consulta só o andamento dos próprios relatos (sem áudio, foto ou texto).
+  if (rota === '/api/relatos' && metodo === 'GET') {
+    const matricula = texto(url.searchParams.get('matricula'), 20);
+    if (!matricula) return erro(res, 400, 'Informe a matrícula');
+    const lista = db.prepare(
+      'SELECT id, veiculo, categoria, status, numero_os, criado_em FROM relatos WHERE matricula = ? ORDER BY criado_em DESC LIMIT 20'
+    ).all(matricula);
+    return enviarJson(res, 200, lista);
+  }
+
+  if (rota === '/api/painel/login' && metodo === 'POST') {
+    if (!PAINEL_PIN) return erro(res, 503, 'Painel desativado: defina a variável PAINEL_PIN ao iniciar o servidor');
+    const { pin } = await lerCorpo(req);
+    if (!pinConfere(pin)) return erro(res, 401, 'PIN incorreto');
+    const token = crypto.randomBytes(32).toString('hex');
+    sessoes.set(token, Date.now() + DURACAO_SESSAO);
+    res.setHeader('Set-Cookie', `painel=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${DURACAO_SESSAO / 1000}`);
+    return enviarJson(res, 200, { ok: true });
+  }
+
+  if (rota === '/api/painel/logout' && metodo === 'POST') {
+    sessoes.delete(lerCookies(req).painel);
+    res.setHeader('Set-Cookie', 'painel=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+    return enviarJson(res, 200, { ok: true });
+  }
+
+  if (rota.startsWith('/api/painel/') || rota.startsWith('/midia/')) {
+    if (!sessaoValida(req)) return erro(res, 401, 'Entre com o PIN do painel');
+
+    if (rota === '/api/painel/relatos' && metodo === 'GET') {
+      const status = url.searchParams.get('status');
+      const lista = status && STATUS.includes(status)
+        ? db.prepare('SELECT * FROM relatos WHERE status = ? ORDER BY recebido_em DESC LIMIT 500').all(status)
+        : db.prepare('SELECT * FROM relatos ORDER BY recebido_em DESC LIMIT 500').all();
+      return enviarJson(res, 200, lista);
+    }
+
+    const m = rota.match(/^\/api\/painel\/relatos\/([0-9a-f-]{36})$/i);
+    if (m && metodo === 'PATCH') {
+      return enviarJson(res, 200, atualizarRelato(m[1], await lerCorpo(req)));
+    }
+
+    if (rota === '/api/painel/indicadores' && metodo === 'GET') return enviarJson(res, 200, indicadores());
+
+    if (rota === '/api/painel/relatos.csv' && metodo === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="relatos-${new Date().toISOString().slice(0, 10)}.csv"`,
+        'Cache-Control': 'no-store',
+      });
+      return res.end(exportarCsv());
+    }
+
+    if (rota.startsWith('/midia/') && metodo === 'GET') {
+      return servirArquivo(res, MEDIA_DIR, decodeURIComponent(rota.slice('/midia/'.length)), 'private, no-store');
+    }
+
+    return erro(res, 404, 'Não encontrado');
+  }
+
+  if (metodo !== 'GET' && metodo !== 'HEAD') return erro(res, 405, 'Método não permitido');
+  if (rota === '/') return servirArquivo(res, PUBLIC_DIR, 'index.html', 'no-cache');
+  if (rota === '/painel') return servirArquivo(res, PUBLIC_DIR, 'painel.html', 'no-cache');
+  return servirArquivo(res, PUBLIC_DIR, decodeURIComponent(rota.slice(1)), 'no-cache');
+}
+
+function tratar(req, res) {
+  rotear(req, res).catch((e) => {
+    if (!e.status) console.error(e);
+    if (!res.headersSent) erro(res, e.status || 500, e.status ? e.message : 'Erro interno');
+  });
+}
+
+function iniciar(porta = PORT) {
+  const { TLS_CERT, TLS_KEY } = process.env;
+  const servidor = TLS_CERT && TLS_KEY
+    ? https.createServer({ cert: fs.readFileSync(TLS_CERT), key: fs.readFileSync(TLS_KEY) }, tratar)
+    : http.createServer(tratar);
+  return new Promise((resolve) => servidor.listen(porta, () => resolve(servidor)));
+}
+
+if (require.main === module) {
+  iniciar().then((s) => {
+    const protocolo = s instanceof https.Server ? 'https' : 'http';
+    console.log(`Relato de defeito rodando em ${protocolo}://localhost:${s.address().port}`);
+    console.log(`Painel da oficina: ${protocolo}://localhost:${s.address().port}/painel`);
+    if (!PAINEL_PIN) console.log('Aviso: PAINEL_PIN não definido; o painel fica desativado.');
+  });
+}
+
+module.exports = { iniciar };

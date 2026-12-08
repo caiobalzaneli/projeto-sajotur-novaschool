@@ -1,0 +1,12 @@
+{
+  "name": "sajotur-relato-defeito",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Protótipo do app de relato de defeito pelo motorista (etapa G1 do TO-BE)",
+  "main": "server.js",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  }
+}
