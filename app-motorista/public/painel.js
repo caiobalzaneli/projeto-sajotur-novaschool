@@ -223,12 +223,24 @@ function montarAnalise(caixa, r) {
     partes.push(elemento('h3', 'Perguntas ao motorista'));
     const ol = elemento('ol', undefined, 'conversa');
     for (const rodada of r.rodadas) {
+      const falas = Object.fromEntries((rodada.audios || []).map((x) => [x.indice, x]));
       rodada.perguntas.forEach((p, i) => {
         const li = elemento('li', p.pergunta);
         const resposta = rodada.respostas?.[i];
-        li.append(rodada.respondido_em
-          ? elemento('span', resposta || '(respondeu só por áudio ou deixou em branco)', `resposta${resposta ? '' : ' sem-resposta'}`)
-          : elemento('span', 'aguardando resposta', 'resposta sem-resposta'));
+        const fala = falas[i];
+        if (!rodada.respondido_em) li.append(elemento('span', 'aguardando resposta', 'resposta sem-resposta'));
+        if (resposta) li.append(elemento('span', resposta, 'resposta'));
+        if (fala) {
+          const audio = elemento('audio');
+          audio.controls = true;
+          audio.preload = 'none';
+          audio.src = `/midia/${encodeURIComponent(fala.audio)}`;
+          const transcrito = fala.transcricao_status === 'ok'
+            ? fala.transcricao || '(áudio sem fala reconhecível)'
+            : fala.transcricao_status === 'pendente' ? 'Transcrevendo a resposta…' : 'Resposta falada sem transcrição. Ouça a gravação.';
+          li.append(audio, elemento('p', transcrito, 'transcricao'));
+        }
+        if (rodada.respondido_em && !resposta && !fala && !rodada.audio) li.append(elemento('span', '(sem resposta)', 'resposta sem-resposta'));
         ol.append(li);
       });
       if (rodada.audio) {

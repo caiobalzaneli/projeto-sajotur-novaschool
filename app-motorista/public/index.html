@@ -130,21 +130,7 @@
           <label class="marcar"><input type="checkbox" id="ler-sozinho"> Ler as perguntas em voz alta assim que chegarem</label>
         </div>
 
-        <fieldset id="resposta-por-audio">
-          <legend>Responda falando</legend>
-          <p class="dica">Toque em gravar, fale as respostas na ordem e toque de novo para parar.</p>
-          <div class="gravador">
-            <button type="button" id="btn-gravar-resposta" class="botao gravar">🎙️ Gravar resposta</button>
-            <span id="tempo-gravacao-resposta" class="tempo" hidden>0:00</span>
-          </div>
-          <p id="aviso-audio-resposta" class="dica" hidden></p>
-          <div id="previa-audio-resposta" class="previa-audio" hidden>
-            <audio controls></audio>
-            <button type="button" class="link" id="btn-apagar-audio-resposta">Apagar áudio</button>
-          </div>
-        </fieldset>
-
-        <p id="ou-escreva" class="dica ou-escreva">Ou escreva as respostas:</p>
+        <p id="como-responder" class="dica"></p>
         <div id="lista-perguntas"></div>
 
         <p id="erro-perguntas" class="erro" role="alert" hidden></p>
