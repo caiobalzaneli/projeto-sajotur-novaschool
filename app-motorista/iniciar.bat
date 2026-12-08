@@ -3,6 +3,13 @@ chcp 65001 >nul
 title Sajotur - Relato de defeito
 cd /d "%~dp0"
 
+rem ===== Configuracao =====
+rem Para fixar o endereco dos celulares, escreva o IP deste computador na linha abaixo,
+rem por exemplo: set "IP_CELULAR=192.168.0.50"   (deixe vazio para descobrir sozinho)
+set "IP_CELULAR="
+rem =========================
+
+
 echo.
 echo  ==========================================
 echo    Sajotur - Relato de defeito (servidor)
@@ -48,16 +55,82 @@ if not exist pin-painel.txt (
 
 rem 3. Transcricao dos audios (Whisper local, via Python + faster-whisper)
 if /i "%TRANSCRICAO%"=="off" goto :enderecos
-rem 4. Avisos (os enderecos aparecem logo abaixo, quando o servidor liga)
+set "PYTHON="
+for /f "delims=" %%p in ('py -3 -c "import sys;print(sys.executable)" 2^>nul') do set "PYTHON=%%p"
+if not defined PYTHON for /f "delims=" %%p in ('python -c "import sys;print(sys.executable)" 2^>nul') do set "PYTHON=%%p"
+if not defined PYTHON (
+  echo  [AVISO] Python nao encontrado: os audios serao guardados, mas nao transcritos.
+  echo  Para transcrever, instale o Python 3.10 ou mais novo pelo site https://www.python.org/downloads/
+  echo  marcando a opcao "Add python.exe to PATH", e rode este arquivo de novo.
+  echo.
+  set "TRANSCRICAO=off"
+  goto :enderecos
+)
+"%PYTHON%" -c "import sys;sys.exit(0 if sys.version_info>=(3,9) else 1)"
+if errorlevel 1 (
+  echo  [AVISO] O Python instalado e antigo. Instale o 3.10 ou mais novo para transcrever os audios.
+  echo.
+  set "TRANSCRICAO=off"
+  goto :enderecos
+)
+"%PYTHON%" -c "import faster_whisper" 2>nul
+if errorlevel 1 (
+  echo  Instalando a transcricao de audio. Isso acontece so na primeira vez e pode levar alguns minutos...
+  "%PYTHON%" -m pip install --upgrade faster-whisper
+  if errorlevel 1 (
+    echo  [AVISO] Nao foi possivel instalar a transcricao. Os audios serao guardados sem texto.
+    echo.
+    set "TRANSCRICAO=off"
+    goto :enderecos
+  )
+  echo.
+  echo  Na primeira transcricao o modelo de voz, de cerca de 500 MB, e baixado da internet.
+  echo.
+)
+echo  Transcricao de audio: ativa, rodando neste computador.
+
+:enderecos
+
+rem 4. Endereco para os celulares
+set "PORTA=%PORT%"
+if not defined PORTA set "PORTA=3000"
+if not defined IP_CELULAR for /f "delims=" %%i in ('node ip-celular.js') do if not defined IP_CELULAR set "IP_CELULAR=%%i"
 echo.
-echo  Os celulares devem usar o endereco https que aparece abaixo, no mesmo Wi-Fi.
-echo  Na primeira vez, o celular mostra um alerta de seguranca: toque em Avancado e depois em Continuar.
+if not defined IP_CELULAR goto :sem_rede
+set "ENDERECO_CELULAR=https://%IP_CELULAR%:%PORTA%"
+>endereco-celular.txt echo %ENDERECO_CELULAR%
+echo %ENDERECO_CELULAR%| clip
+echo  ##############################################################
+echo  #
+echo  #   ENDERECO PARA O CELULAR  - no mesmo Wi-Fi da garagem:
+echo  #
+echo  #        %ENDERECO_CELULAR%
+echo  #
+echo  #   Na primeira vez, toque em Avancado e depois em Continuar.
+echo  #   O endereco ja foi copiado: e so colar num WhatsApp ou e-mail.
+echo  #
+echo  ##############################################################
+echo.
+echo  Se o celular nao abrir o endereco:
+echo   1. Confira se o celular esta no MESMO Wi-Fi deste computador, e nao numa rede de visitantes.
+echo   2. No Windows, em Configuracoes ^> Rede, deixe esta rede como "Privada".
+echo   3. Se o Windows perguntou sobre o Node.js na rede, ele precisa estar permitido.
+echo   4. Se este computador tiver mais de uma rede, fixe o IP certo na linha IP_CELULAR no topo deste arquivo.
+goto :aviso_final
+
+:sem_rede
+echo  [AVISO] Nenhuma rede encontrada. Conecte este computador ao Wi-Fi ou ao cabo de rede
+echo  da garagem e rode este arquivo de novo para os celulares poderem acessar.
+
+:aviso_final
+echo.
+echo  Painel da oficina neste computador: http://localhost:%PORTA%/painel
 echo  Para desligar o servidor, feche esta janela ou aperte Ctrl+C.
-echo  ------------------------------------------
+echo  --------------------------------------------------------------
 echo.
 
 rem 5. Abre o painel no navegador e inicia o servidor
-start "" powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep 2; Start-Process 'http://localhost:3000/painel'"
+start "" powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep 2; Start-Process 'http://localhost:%PORTA%/painel'"
 node --disable-warning=ExperimentalWarning server.js
 
 echo.

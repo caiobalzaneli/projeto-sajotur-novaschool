@@ -156,25 +156,19 @@ test('não deixa sair da pasta pública', async () => {
   assert.equal((await fetch(base + '/midia/..%2Frelatos.db', { headers: { cookie } })).status, 404);
 });
 
-test('https com certificado gerado e redirecionamento do http', async () => {
-  const { iniciarHttps } = require('../server');
+test('http e https na mesma porta, com redirecionamento do celular', async () => {
   const https = require('node:https');
-  const h = await iniciarHttps(0);
-  try {
-    const porta = h.servidor.address().port;
-    const status = await new Promise((ok, falha) => {
-      https.get({ host: '127.0.0.1', port: porta, path: '/api/config', rejectUnauthorized: false }, (r) => { r.resume(); ok(r.statusCode); }).on('error', falha);
-    });
-    assert.equal(status, 200);
-    // celular abrindo o endereço http pela rede: vai para o https
-    const http = require('node:http');
-    const destino = await new Promise((ok, falha) => {
-      http.get({ host: '127.0.0.1', port: servidor.address().port, path: '/', headers: { host: '192.168.0.50:3000' } }, (r) => { r.resume(); ok(r.headers.location); }).on('error', falha);
-    });
-    assert.equal(destino, `https://192.168.0.50:${porta}/`);
-    // o próprio computador continua em http
-    assert.equal((await fetch(base + '/')).status, 200);
-  } finally {
-    h.servidor.close();
-  }
+  const http = require('node:http');
+  const porta = servidor.address().port;
+  const status = await new Promise((ok, falha) => {
+    https.get({ host: '127.0.0.1', port: porta, path: '/api/config', rejectUnauthorized: false }, (r) => { r.resume(); ok(r.statusCode); }).on('error', falha);
+  });
+  assert.equal(status, 200);
+  // celular abrindo o endereço http pela rede: vai para o https na mesma porta
+  const destino = await new Promise((ok, falha) => {
+    http.get({ host: '127.0.0.1', port: porta, path: '/', headers: { host: '192.168.0.50:3000' } }, (r) => { r.resume(); ok(r.headers.location); }).on('error', falha);
+  });
+  assert.equal(destino, 'https://192.168.0.50:3000/');
+  // o próprio computador continua em http
+  assert.equal((await fetch(base + '/')).status, 200);
 });
