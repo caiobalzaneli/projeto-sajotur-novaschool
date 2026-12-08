@@ -135,6 +135,7 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
   const buscar = db.prepare('SELECT * FROM relatos WHERE id = ?');
   const rodadasDe = db.prepare('SELECT * FROM rodadas WHERE relato_id = ? ORDER BY numero');
   const marcarStatus = db.prepare('UPDATE relatos SET analise_status = ? WHERE id = ?');
+  const audiosDe = db.prepare('SELECT indice, transcricao, transcricao_status FROM respostas_audio WHERE rodada_id = ? ORDER BY indice');
 
   function log(msg) {
     console.log(`[análise] ${msg}`);
@@ -164,9 +165,17 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
       for (const x of respondidas) {
         const perguntas = JSON.parse(x.perguntas);
         const respostas = JSON.parse(x.respostas || '[]');
+        const falas = Object.fromEntries(audiosDe.all(x.id).map((a) => [a.indice, a]));
         perguntas.forEach((p, i) => {
           linhas.push(`- Pergunta: ${p.pergunta}`);
-          linhas.push(`  Resposta escrita: ${respostas[i] || '(não escreveu)'}`);
+          if (respostas[i]) linhas.push(`  Resposta escrita: ${respostas[i]}`);
+          const fala = falas[i];
+          if (fala) {
+            linhas.push(fala.transcricao_status === 'ok'
+              ? `  Resposta falada (transcrita): ${fala.transcricao || '(sem fala reconhecível)'}`
+              : '  Respondeu falando, mas o áudio ficou sem transcrição (a oficina vai ouvir).');
+          }
+          if (!respostas[i] && !fala) linhas.push('  (sem resposta)');
         });
         if (x.audio) {
           linhas.push(x.transcricao_status === 'ok'
@@ -297,7 +306,10 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
   function esperandoAudio(r, rodadas) {
     if (!transcricao.vaiTranscrever()) return false;
     const ultima = rodadas.filter((x) => x.respondido_em).at(-1);
-    return (r.audio && r.transcricao_status === 'pendente') || Boolean(ultima?.audio && ultima.transcricao_status === 'pendente');
+    if (r.audio && r.transcricao_status === 'pendente') return true;
+    if (!ultima) return false;
+    if (ultima.audio && ultima.transcricao_status === 'pendente') return true;
+    return audiosDe.all(ultima.id).some((a) => a.transcricao_status === 'pendente');
   }
 
   async function analisar(id) {

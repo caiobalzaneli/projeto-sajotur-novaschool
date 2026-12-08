@@ -213,7 +213,7 @@ function tipoAudio() {
 }
 
 // Um gravador para cada lugar do app (relato e respostas às perguntas da oficina).
-function criarGravador({ botao, tempo, aviso, previa, apagar, rotulo, rotuloDeNovo, semAudio }) {
+function criarGravador({ botao, tempo, aviso, previa, apagar, rotulo, rotuloDeNovo, semAudio, aoMudar = () => {} }) {
   let gravador = null;
   let blob = null;
   let cronometro = null;
@@ -238,6 +238,7 @@ function criarGravador({ botao, tempo, aviso, previa, apagar, rotulo, rotuloDeNo
     if (blob) player.src = URL.createObjectURL(blob);
     previa.hidden = !blob;
     estado(false);
+    aoMudar(blob);
   }
 
   async function alternar() {
@@ -284,23 +285,18 @@ function criarGravador({ botao, tempo, aviso, previa, apagar, rotulo, rotuloDeNo
   return {
     get audio() { return blob; },
     gravando: () => gravador?.state === 'recording',
+    parar: () => { if (gravador?.state === 'recording') gravador.stop(); },
     limpar: () => mostrar(null),
   };
 }
 
 let gravadorRelato = null;
-let gravadorResposta = null;
 
 function prepararGravadores() {
   gravadorRelato = criarGravador({
     botao: $('#btn-gravar'), tempo: $('#tempo-gravacao'), aviso: $('#aviso-audio'),
     previa: $('#previa-audio'), apagar: $('#btn-apagar-audio'),
     rotulo: '🎙️ Gravar áudio', rotuloDeNovo: '🎙️ Gravar de novo', semAudio: 'escreva o relato',
-  });
-  gravadorResposta = criarGravador({
-    botao: $('#btn-gravar-resposta'), tempo: $('#tempo-gravacao-resposta'), aviso: $('#aviso-audio-resposta'),
-    previa: $('#previa-audio-resposta'), apagar: $('#btn-apagar-audio-resposta'),
-    rotulo: '🎙️ Gravar resposta', rotuloDeNovo: '🎙️ Gravar de novo', semAudio: 'escreva as respostas',
   });
 }
 
@@ -512,7 +508,7 @@ function textosParaLer(perguntas, relato) {
   return [
     `A oficina precisa de mais detalhes sobre o carro ${relato.veiculo}.`,
     ...perguntas.map((p, i) => `Pergunta ${i + 1}. ${p}`),
-    'Para responder falando, toque em Gravar resposta. Se não souber, toque em Não sei.',
+    'Responda todas as perguntas. Em cada uma, toque em Responder falando, ou escreva. Se não souber, toque em Não sei.',
   ];
 }
 
@@ -532,13 +528,19 @@ function prepararVoz() {
     if (voz.falando) return voz.parar();
     if (perguntasAbertas) voz.falar(textosParaLer(perguntasAbertas.perguntas, perguntasAbertas.relato));
   });
-  // A leitura para quando o motorista começa a gravar, para a voz do celular não entrar na gravação.
-  $('#btn-gravar-resposta').addEventListener('click', () => voz.parar(), true);
 }
+
+let gravadoresPerguntas = [];
 
 function abrirPerguntas(relato, dados) {
   perguntasAbertas = { relato, numero: dados.rodada.numero, perguntas: dados.rodada.perguntas };
-  $('#perguntas-relato').textContent = `Carro ${relato.veiculo} · ${nomeCategoria(relato.categoria)}. Responda o que souber. Se não souber, toque em "Não sei".`;
+  const porAudio = Boolean(dados.respostaPorAudio);
+  gravadoresPerguntas.forEach((g) => g.limpar());
+  gravadoresPerguntas = [];
+  $('#perguntas-relato').textContent = `Carro ${relato.veiculo} · ${nomeCategoria(relato.categoria)}.`;
+  $('#como-responder').textContent = porAudio
+    ? 'Responda todas as perguntas: em cada uma, grave a resposta falando ou escreva. Se não souber, toque em "Não sei".'
+    : 'Responda todas as perguntas por escrito. Se não souber, toque em "Não sei".';
   $('#lista-perguntas').replaceChildren(...dados.rodada.perguntas.map((texto, i) => {
     const caixa = Object.assign(document.createElement('div'), { className: 'pergunta-item' });
     const rotulo = document.createElement('label');
@@ -551,20 +553,65 @@ function abrirPerguntas(relato, dados) {
       ouvir.addEventListener('click', (ev) => { ev.preventDefault(); voz.falar(`Pergunta ${i + 1}. ${texto}`); });
       linha.append(ouvir);
     }
-    const campo = Object.assign(document.createElement('textarea'), { name: `resposta${i}`, rows: 2, maxLength: 500 });
-    rotulo.append(linha, campo);
+    rotulo.append(linha);
+    caixa.append(rotulo);
+
+    // Resposta falada desta pergunta
+    if (porAudio) {
+      const gravador = Object.assign(document.createElement('div'), { className: 'gravador' });
+      const botao = Object.assign(document.createElement('button'), { type: 'button', className: 'botao gravar', textContent: '🎙️ Responder falando' });
+      const tempo = Object.assign(document.createElement('span'), { className: 'tempo', hidden: true, textContent: '0:00' });
+      gravador.append(botao, tempo);
+      const aviso = Object.assign(document.createElement('p'), { className: 'dica', hidden: true });
+      const previa = Object.assign(document.createElement('div'), { className: 'previa-audio', hidden: true });
+      const player = Object.assign(document.createElement('audio'), { controls: true });
+      const apagar = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: 'Apagar áudio' });
+      previa.append(player, apagar);
+      caixa.append(gravador, aviso, previa);
+      botao.addEventListener('click', () => { voz.parar(); pararOutrasGravacoes(i); }, true);
+      gravadoresPerguntas[i] = criarGravador({
+        botao, tempo, aviso, previa, apagar,
+        rotulo: '🎙️ Responder falando', rotuloDeNovo: '🎙️ Gravar de novo', semAudio: 'escreva a resposta',
+        aoMudar: () => marcarRespondida(i),
+      });
+    }
+
+    const campo = Object.assign(document.createElement('textarea'), {
+      name: `resposta${i}`, rows: 2, maxLength: 500, placeholder: porAudio ? 'Ou escreva aqui' : 'Escreva aqui',
+    });
+    campo.setAttribute('aria-label', `Resposta da pergunta ${i + 1}`);
+    campo.addEventListener('input', () => marcarRespondida(i));
+    const acoes = Object.assign(document.createElement('div'), { className: 'acoes-resposta' });
     const naoSei = Object.assign(document.createElement('button'), { type: 'button', className: 'link nao-sei', textContent: 'Não sei' });
-    naoSei.addEventListener('click', () => { campo.value = 'Não sei'; });
-    caixa.append(rotulo, naoSei);
+    naoSei.addEventListener('click', () => { campo.value = 'Não sei'; marcarRespondida(i); });
+    const ok = Object.assign(document.createElement('span'), { className: 'respondida', hidden: true, textContent: '✓ Respondida' });
+    acoes.append(naoSei, ok);
+    caixa.append(campo, acoes);
     return caixa;
   }));
-  $('#resposta-por-audio').hidden = !dados.respostaPorAudio;
-  $('#ou-escreva').hidden = !dados.respostaPorAudio;
   $('#caixa-ouvir').hidden = !voz.disponivel();
-  gravadorResposta.limpar();
   erroPerguntas('');
   mostrarTela('tela-perguntas');
   if (voz.disponivel() && $('#ler-sozinho').checked) voz.falar(textosParaLer(perguntasAbertas.perguntas, relato));
+}
+
+function respostaDaPergunta(i) {
+  const campo = $('#form-perguntas')[`resposta${i}`];
+  return { texto: campo ? campo.value.trim() : '', audio: gravadoresPerguntas[i]?.audio || null };
+}
+
+function marcarRespondida(i) {
+  const caixa = $('#lista-perguntas').children[i];
+  if (!caixa) return;
+  const r = respostaDaPergunta(i);
+  const respondida = Boolean(r.texto || r.audio);
+  $('.respondida', caixa).hidden = !respondida;
+  if (respondida) caixa.classList.remove('sem-resposta');
+}
+
+// Só um microfone por vez: começar a gravar uma pergunta encerra a gravação de outra.
+function pararOutrasGravacoes(atual) {
+  gravadoresPerguntas.forEach((g, i) => { if (i !== atual && g?.gravando()) g.parar(); });
 }
 
 function erroPerguntas(texto) {
@@ -576,16 +623,29 @@ function erroPerguntas(texto) {
 async function enviarRespostas(e) {
   e.preventDefault();
   if (!perguntasAbertas) return;
-  if (gravadorResposta.gravando()) return erroPerguntas('Pare a gravação antes de enviar.');
+  if (gravadoresPerguntas.some((g) => g?.gravando())) return erroPerguntas('Pare a gravação antes de enviar.');
   voz.parar();
-  const respostas = perguntasAbertas.perguntas.map((_, i) => e.target[`resposta${i}`].value.trim());
-  const audio = gravadorResposta.audio;
-  if (!audio && !respostas.some(Boolean)) return erroPerguntas('Responda pelo menos uma pergunta ou grave um áudio.');
+  const respostas = perguntasAbertas.perguntas.map((_, i) => respostaDaPergunta(i));
+  const faltando = respostas.map((r, i) => (r.texto || r.audio ? null : i)).filter((i) => i !== null);
+  for (const caixa of $('#lista-perguntas').children) caixa.classList.remove('sem-resposta');
+  if (faltando.length) {
+    for (const i of faltando) $('#lista-perguntas').children[i].classList.add('sem-resposta');
+    $('#lista-perguntas').children[faltando[0]].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const nums = faltando.map((i) => i + 1).join(', ');
+    voz.falar(`Falta responder a pergunta ${nums}.`);
+    return erroPerguntas(`Falta responder a pergunta ${nums}. Grave, escreva ou toque em "Não sei".`);
+  }
   const botao = $('button[type=submit]', e.target);
   botao.disabled = true;
   try {
-    const corpo = { matricula: perfil.matricula, numero: perguntasAbertas.numero, respostas };
-    if (audio) corpo.audio = { mime: audio.type, data: await blobParaBase64(audio) };
+    const corpo = {
+      matricula: perfil.matricula,
+      numero: perguntasAbertas.numero,
+      respostas: await Promise.all(respostas.map(async (r) => ({
+        texto: r.texto,
+        audio: r.audio ? { mime: r.audio.type, data: await blobParaBase64(r.audio) } : null,
+      }))),
+    };
     const resp = await fetch(`/api/relatos/${perguntasAbertas.relato.id}/respostas`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
     });

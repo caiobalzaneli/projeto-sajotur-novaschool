@@ -89,6 +89,15 @@ db.exec(`
     respondido_em TEXT,
     UNIQUE (relato_id, numero)
   );
+  CREATE TABLE IF NOT EXISTS respostas_audio (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rodada_id INTEGER NOT NULL,
+    indice INTEGER NOT NULL,
+    audio TEXT NOT NULL,
+    transcricao TEXT,
+    transcricao_status TEXT,
+    UNIQUE (rodada_id, indice)
+  );
 `);
 
 const STATUS = ['novo', 'em_analise', 'os_aberta', 'descartado'];
@@ -239,7 +248,9 @@ const transcricao = criarTranscricao({
       recalcularCompleto(id);
       analise.retomar(id);
     } else {
-      const rodada = db.prepare('SELECT relato_id FROM rodadas WHERE id = ?').get(id);
+      const rodada = tipo === 'resposta_pergunta'
+        ? db.prepare('SELECT r.relato_id FROM respostas_audio a JOIN rodadas r ON r.id = a.rodada_id WHERE a.id = ?').get(id)
+        : db.prepare('SELECT relato_id FROM rodadas WHERE id = ?').get(id);
       if (rodada) analise.retomar(rodada.relato_id);
     }
   },
@@ -337,23 +348,51 @@ function receberRespostas(r, corpo) {
   if (!rodada) throw Object.assign(new Error('Pergunta não encontrada'), { status: 404 });
   if (rodada.respondido_em) return { repetido: true }; // reenvio
   const perguntas = JSON.parse(rodada.perguntas);
-  const respostas = perguntas.map((_, i) => texto(Array.isArray(corpo.respostas) ? corpo.respostas[i] : null, 500) || '');
-  const audio = salvarMidia(r.id, `resposta${numero}`, corpo.audio, AUDIO_EXT);
-  if (!audio && !respostas.some(Boolean)) throw Object.assign(new Error('Responda pelo menos uma pergunta ou grave um áudio'), { status: 400 });
-  db.prepare('UPDATE rodadas SET respostas = ?, audio = ?, respondido_em = ? WHERE id = ?')
-    .run(JSON.stringify(respostas), audio, new Date().toISOString(), rodada.id);
+  const lista = Array.isArray(corpo.respostas) ? corpo.respostas : [];
+  const porPergunta = lista.some((x) => x && typeof x === 'object');
+
+  // Formato antigo (app ainda em cache no celular): textos e um áudio único para a rodada.
+  if (!porPergunta) {
+    const respostas = perguntas.map((_, i) => texto(lista[i], 500) || '');
+    const audio = salvarMidia(r.id, `resposta${numero}`, corpo.audio, AUDIO_EXT);
+    if (!audio && !respostas.some(Boolean)) throw Object.assign(new Error('Responda pelo menos uma pergunta ou grave um áudio'), { status: 400 });
+    db.prepare('UPDATE rodadas SET respostas = ?, audio = ?, respondido_em = ? WHERE id = ?')
+      .run(JSON.stringify(respostas), audio, new Date().toISOString(), rodada.id);
+    db.prepare('UPDATE relatos SET atualizado_em = ? WHERE id = ?').run(new Date().toISOString(), r.id);
+    if (audio) transcricao.enfileirar(rodada.id, 'resposta');
+    analise.pedir(r.id);
+    return { repetido: false };
+  }
+
+  // Formato atual: cada pergunta com a própria resposta, escrita ou falada. Todas precisam de resposta.
+  const itens = perguntas.map((_, i) => ({
+    texto: texto(lista[i]?.texto, 500) || '',
+    temAudio: Boolean(lista[i]?.audio?.data),
+  }));
+  const faltando = itens.findIndex((x) => !x.texto && !x.temAudio);
+  if (faltando >= 0) throw Object.assign(new Error(`Responda a pergunta ${faltando + 1}: escreva, toque em "Não sei" ou grave a resposta`), { status: 400 });
+  const audios = itens.map((x, i) => (x.temAudio ? salvarMidia(r.id, `resposta${numero}-${i + 1}`, lista[i].audio, AUDIO_EXT) : null));
+  db.prepare('UPDATE rodadas SET respostas = ?, respondido_em = ? WHERE id = ?')
+    .run(JSON.stringify(itens.map((x) => x.texto)), new Date().toISOString(), rodada.id);
+  const inserir = db.prepare('INSERT INTO respostas_audio (rodada_id, indice, audio) VALUES (?, ?, ?)');
+  audios.forEach((audio, i) => {
+    if (!audio) return;
+    const { lastInsertRowid } = inserir.run(rodada.id, i, audio);
+    transcricao.enfileirar(Number(lastInsertRowid), 'resposta_pergunta');
+  });
   db.prepare('UPDATE relatos SET atualizado_em = ? WHERE id = ?').run(new Date().toISOString(), r.id);
-  if (audio) transcricao.enfileirar(rodada.id, 'resposta');
   analise.pedir(r.id); // espera a transcrição do áudio da resposta, se houver
   return { repetido: false };
 }
 
 // Relato como o painel vê: com a análise da IA e as perguntas e respostas.
+const audiosDaRodada = db.prepare('SELECT indice, audio, transcricao, transcricao_status FROM respostas_audio WHERE rodada_id = ? ORDER BY indice');
 function relatoParaPainel(r) {
   const rodadas = db.prepare('SELECT * FROM rodadas WHERE relato_id = ? ORDER BY numero').all(r.id).map((x) => ({
     numero: x.numero,
     perguntas: JSON.parse(x.perguntas),
     respostas: x.respostas ? JSON.parse(x.respostas) : null,
+    audios: audiosDaRodada.all(x.id),
     audio: x.audio,
     transcricao: x.transcricao,
     transcricao_status: x.transcricao_status,
@@ -435,7 +474,11 @@ function exportarCsv() {
     try { a = r.analise ? JSON.parse(r.analise) : null; } catch { a = null; }
     const conversa = rodadasDe.all(r.id).flatMap((x) => {
       const respostas = x.respostas ? JSON.parse(x.respostas) : [];
-      const itens = JSON.parse(x.perguntas).map((p, i) => `P: ${p.pergunta} R: ${respostas[i] || (x.respondido_em ? '—' : '(sem resposta)')}`);
+      const falas = Object.fromEntries(audiosDaRodada.all(x.id).map((a) => [a.indice, a.transcricao_status === 'ok' ? a.transcricao || '(sem fala)' : '(áudio sem transcrição)']));
+      const itens = JSON.parse(x.perguntas).map((p, i) => {
+        const partes = [respostas[i], falas[i] !== undefined ? `falou: ${falas[i]}` : null].filter(Boolean);
+        return `P: ${p.pergunta} R: ${partes.join(' / ') || (x.respondido_em ? '—' : '(sem resposta)')}`;
+      });
       if (x.transcricao) itens.push(`Áudio: ${x.transcricao}`);
       return itens;
     }).join(' | ');

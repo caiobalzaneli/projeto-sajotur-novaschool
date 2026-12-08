@@ -225,3 +225,32 @@ test('lê a análise nos formatos que o n8n costuma devolver', () => {
   assert.deepEqual(extrairAnalise({ text: '```json\n' + JSON.stringify(a) + '\n```' }), a);
   assert.throws(() => extrairAnalise({ outra: 1 }), /formato esperado/);
 });
+
+test('cada pergunta precisa de resposta, escrita ou falada (com áudio por pergunta)', async () => {
+  const id = '6a1c2b9a-7d4e-4a1b-9c2d-0000000000dd';
+  await post('/api/relatos', { ...relato, id, audio: undefined, descricao: 'Pedal do freio baixo' });
+  const p = await esperar(async () => { const x = await perguntasDe(id); return x.situacao === 'perguntas' && x; }, 'sem perguntas');
+  assert.equal(p.rodada.perguntas.length, 2);
+
+  const faltando = await post(`/api/relatos/${id}/respostas`, { matricula: '1020', numero: 1, respostas: [{ texto: 'Dianteira' }, { texto: '' }] });
+  assert.equal(faltando.status, 400);
+  assert.match((await faltando.json()).erro, /pergunta 2/);
+
+  const ok = await post(`/api/relatos/${id}/respostas`, {
+    matricula: '1020', numero: 1,
+    respostas: [{ texto: 'Dianteira, lado da porta' }, { texto: '', audio: { mime: 'audio/webm', data: Buffer.from('fala').toString('base64') } }],
+  });
+  assert.equal(ok.status, 201);
+  await esperar(async () => (await perguntasDe(id)).situacao === 'completa', 'análise não terminou');
+
+  const pedido = pedidos.at(-1).corpo.pedido;
+  assert.match(pedido, /Resposta escrita: Dianteira, lado da porta/);
+  assert.match(pedido, /Acendeu alguma luz[^\n]*\n  Resposta falada \(transcrita\): Pedal do freio baixo/);
+
+  const r = await doPainel(id);
+  assert.equal(r.rodadas[0].audios.length, 1);
+  assert.equal(r.rodadas[0].audios[0].indice, 1);
+  assert.equal(r.rodadas[0].audios[0].transcricao_status, 'ok');
+  const csv = await (await fetch(base + '/api/painel/relatos.csv', { headers: { cookie } })).text();
+  assert.match(csv, /falou: Pedal do freio baixo/);
+});

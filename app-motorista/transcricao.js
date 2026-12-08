@@ -7,8 +7,9 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const readline = require('node:readline');
 
-// Cada tipo de áudio fica numa tabela: o relato em "relatos" e as respostas em "rodadas".
-const TABELAS = { relato: 'relatos', resposta: 'rodadas' };
+// Cada tipo de áudio fica numa tabela: o relato em "relatos", a resposta de cada pergunta em "respostas_audio"
+// e, em relatos antigos, um áudio único para a rodada inteira em "rodadas".
+const TABELAS = { relato: 'relatos', resposta: 'rodadas', resposta_pergunta: 'respostas_audio' };
 
 function criarTranscricao({ db, mediaDir, aoTranscrever = () => {}, aoMudarSituacao = () => {} }) {
   const desligada = (process.env.TRANSCRICAO || '').toLowerCase() === 'off';
@@ -30,7 +31,7 @@ function criarTranscricao({ db, mediaDir, aoTranscrever = () => {}, aoMudarSitua
     const i = chave.indexOf(':');
     const tipo = chave.slice(0, i);
     const bruto = chave.slice(i + 1);
-    return { tipo, id: tipo === 'resposta' ? Number(bruto) : bruto };
+    return { tipo, id: tipo === 'relato' ? bruto : Number(bruto) };
   }
 
   function log(msg) {
