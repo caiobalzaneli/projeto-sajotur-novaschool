@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sajotur · Painel da oficina</title>
+  <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/estilo.css">
+  <link rel="stylesheet" href="/painel.css">
+</head>
+<body class="painel">
+  <header class="topo">
+    <div>
+      <strong>Sajotur</strong>
+      <span>Painel da oficina · relatos dos motoristas</span>
+    </div>
+    <button id="btn-sair" class="selo" hidden>Sair</button>
+  </header>
+
+  <main>
+    <section id="tela-login" hidden>
+      <form id="form-login" class="cartao estreito">
+        <h1>Entrar no painel</h1>
+        <label>PIN da oficina
+          <input name="pin" type="password" autocomplete="current-password" required>
+        </label>
+        <p id="erro-login" class="erro" role="alert" hidden></p>
+        <button class="botao principal" type="submit">Entrar</button>
+      </form>
+    </section>
+
+    <section id="tela-painel" hidden>
+      <div id="indicadores" class="indicadores"></div>
+
+      <div class="barra">
+        <label>Mostrar
+          <select id="filtro">
+            <option value="">Todos</option>
+            <option value="novo" selected>Novos</option>
+            <option value="em_analise">Em análise</option>
+            <option value="os_aberta">OS aberta</option>
+            <option value="descartado">Encerrados sem OS</option>
+          </select>
+        </label>
+        <button id="btn-atualizar" class="botao secundario">Atualizar</button>
+        <a href="/api/painel/relatos.csv" class="botao secundario">Exportar para Excel (CSV)</a>
+      </div>
+
+      <div id="relatos" class="relatos"></div>
+      <p id="vazio" class="dica" hidden>Nenhum relato neste filtro.</p>
+    </section>
+  </main>
+
+  <template id="modelo-relato">
+    <article class="relato cartao">
+      <header>
+        <h2 class="titulo"></h2>
+        <div class="etiquetas"></div>
+      </header>
+      <p class="meta"></p>
+      <p class="descricao"></p>
+      <audio controls preload="none" hidden></audio>
+      <a class="foto" target="_blank" rel="noopener" hidden><img alt="Foto do defeito" loading="lazy"></a>
+      <form class="acoes">
+        <label>Situação
+          <select name="status">
+            <option value="novo">Novo</option>
+            <option value="em_analise">Em análise</option>
+            <option value="os_aberta">OS aberta no Auto.Sky</option>
+            <option value="descartado">Encerrado sem OS</option>
+          </select>
+        </label>
+        <label>Nº da OS
+          <input name="numeroOS" maxlength="30">
+        </label>
+        <label class="largo">Observação
+          <input name="observacao" maxlength="500">
+        </label>
+        <button class="botao principal" type="submit">Salvar</button>
+        <p class="erro" role="alert" hidden></p>
+      </form>
+    </article>
+  </template>
+
+  <script src="/painel.js"></script>
+</body>
+</html>

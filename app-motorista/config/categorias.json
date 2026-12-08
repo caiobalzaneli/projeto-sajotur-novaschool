@@ -1,0 +1,15 @@
+[
+  { "id": "iluminacao", "nome": "Lâmpada / iluminação" },
+  { "id": "limpador", "nome": "Limpador de para-brisa" },
+  { "id": "banco", "nome": "Banco / poltrona" },
+  { "id": "porta", "nome": "Porta / janela" },
+  { "id": "ar", "nome": "Ar-condicionado / ventilação" },
+  { "id": "carroceria", "nome": "Carroceria / acabamento" },
+  { "id": "eletrica", "nome": "Elétrica / painel" },
+  { "id": "freio", "nome": "Freio", "critico": true },
+  { "id": "direcao", "nome": "Direção", "critico": true },
+  { "id": "pneu", "nome": "Pneu / roda", "critico": true },
+  { "id": "suspensao", "nome": "Suspensão", "critico": true },
+  { "id": "motor", "nome": "Motor / câmbio", "critico": true },
+  { "id": "outro", "nome": "Outro" }
+]

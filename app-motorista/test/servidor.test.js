@@ -1,0 +1,121 @@
+'use strict';
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relatos-'));
+process.env.DATA_DIR = dir;
+process.env.PAINEL_PIN = '4321';
+const { iniciar } = require('../server');
+
+let servidor;
+let base;
+let cookie;
+
+before(async () => {
+  servidor = await iniciar(0);
+  base = `http://localhost:${servidor.address().port}`;
+});
+after(() => {
+  servidor.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const ID = '3f1c2b9a-7d4e-4a1b-9c2d-1234567890ab';
+const relato = {
+  id: ID,
+  matricula: '1020',
+  motorista: 'Motorista Teste',
+  veiculo: '134',
+  categoria: 'iluminacao',
+  podeSeguir: true,
+  descricao: 'Lâmpada do salão apagada',
+  km: 152300,
+  criadoEm: new Date(Date.now() - 30 * 60000).toISOString(),
+  audio: { mime: 'audio/webm;codecs=opus', data: Buffer.from('audio-falso').toString('base64') },
+};
+
+function post(caminho, corpo, extra = {}) {
+  return fetch(base + caminho, { method: 'POST', headers: { 'Content-Type': 'application/json', ...extra }, body: JSON.stringify(corpo) });
+}
+
+test('serve o app e a configuração', async () => {
+  const pagina = await fetch(base + '/');
+  assert.equal(pagina.status, 200);
+  assert.match(await pagina.text(), /Relato de defeito/);
+  const config = await (await fetch(base + '/api/config')).json();
+  assert.ok(config.categorias.length > 5);
+});
+
+test('recebe o relato, sugere defeito simples e é idempotente', async () => {
+  const r1 = await post('/api/relatos', relato);
+  assert.equal(r1.status, 201);
+  assert.equal((await r1.json()).sugestao_simples, 1);
+  const r2 = await post('/api/relatos', relato);
+  assert.equal(r2.status, 200);
+  assert.equal((await r2.json()).repetido, true);
+});
+
+test('defeito de segurança nunca é sugerido como simples', async () => {
+  const r = await post('/api/relatos', { ...relato, id: '3f1c2b9a-7d4e-4a1b-9c2d-0000000000aa', categoria: 'freio', audio: undefined });
+  assert.equal((await r.json()).sugestao_simples, 0);
+});
+
+test('recusa relato inválido', async () => {
+  assert.equal((await post('/api/relatos', { ...relato, id: 'x' })).status, 400);
+  assert.equal((await post('/api/relatos', { ...relato, id: '3f1c2b9a-7d4e-4a1b-9c2d-0000000000bb', categoria: 'inventada' })).status, 400);
+  const midia = await post('/api/relatos', { ...relato, id: '3f1c2b9a-7d4e-4a1b-9c2d-0000000000cc', audio: { mime: 'text/html', data: 'PGI+' } });
+  assert.equal(midia.status, 400);
+});
+
+test('motorista vê só o andamento dos próprios relatos', async () => {
+  const lista = await (await fetch(base + '/api/relatos?matricula=1020')).json();
+  assert.equal(lista.length, 2);
+  assert.equal(lista[0].descricao, undefined);
+  assert.deepEqual(await (await fetch(base + '/api/relatos?matricula=9999')).json(), []);
+});
+
+test('painel exige PIN', async () => {
+  assert.equal((await fetch(base + '/api/painel/relatos')).status, 401);
+  assert.equal((await fetch(base + `/midia/${ID}-audio.webm`)).status, 401);
+  assert.equal((await post('/api/painel/login', { pin: '0000' })).status, 401);
+  const ok = await post('/api/painel/login', { pin: '4321' });
+  assert.equal(ok.status, 200);
+  cookie = ok.headers.get('set-cookie').split(';')[0];
+});
+
+test('painel lista, abre OS, mede o tempo e exporta', async () => {
+  const lista = await (await fetch(base + '/api/painel/relatos', { headers: { cookie } })).json();
+  assert.equal(lista.length, 2);
+
+  const audio = await fetch(base + `/midia/${ID}-audio.webm`, { headers: { cookie } });
+  assert.equal(audio.status, 200);
+  assert.equal(await audio.text(), 'audio-falso');
+
+  const semOS = await fetch(base + `/api/painel/relatos/${ID}`, {
+    method: 'PATCH', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'os_aberta' }),
+  });
+  assert.equal(semOS.status, 400);
+
+  const comOS = await fetch(base + `/api/painel/relatos/${ID}`, {
+    method: 'PATCH', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'os_aberta', numeroOS: '=88123' }),
+  });
+  assert.equal(comOS.status, 200);
+  assert.ok((await comOS.json()).os_aberta_em);
+
+  const ind = await (await fetch(base + '/api/painel/indicadores', { headers: { cookie } })).json();
+  assert.equal(ind.total, 2);
+  assert.equal(ind.osAbertas, 1);
+  assert.ok(ind.medianaMinutosRelatoOS >= 29 && ind.medianaMinutosRelatoOS < 40);
+
+  const csv = await (await fetch(base + '/api/painel/relatos.csv', { headers: { cookie } })).text();
+  assert.match(csv, /Lâmpada \/ iluminação/);
+  assert.match(csv, /'=88123/); // fórmula neutralizada para o Excel
+});
+
+test('não deixa sair da pasta pública', async () => {
+  assert.equal((await fetch(base + '/..%2Fserver.js')).status, 404);
+  assert.equal((await fetch(base + '/midia/..%2Frelatos.db', { headers: { cookie } })).status, 404);
+});

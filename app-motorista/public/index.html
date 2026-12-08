@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b4f8a">
+  <title>Sajotur · Relato de defeito</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icone-192.png">
+  <link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+  <header class="topo">
+    <div>
+      <strong>Sajotur</strong>
+      <span>Relato de defeito</span>
+    </div>
+    <span id="conexao" class="selo">—</span>
+  </header>
+
+  <main>
+    <!-- Cadastro (primeiro uso) -->
+    <section id="tela-cadastro" hidden>
+      <h1>Primeiro acesso</h1>
+      <form id="form-cadastro" class="cartao">
+        <label>Matrícula
+          <input name="matricula" inputmode="numeric" autocomplete="off" maxlength="20" required>
+        </label>
+        <label>Seu nome
+          <input name="motorista" autocomplete="name" maxlength="80">
+        </label>
+        <div class="aviso">
+          <strong>Sobre seus dados.</strong>
+          Este aplicativo registra sua matrícula, seu nome, o áudio, a foto e o texto do relato para abrir a ordem de serviço na oficina.
+          Esses dados são usados só para a manutenção da frota.
+          <em>Texto provisório: aguarda o parecer do jurídico/DPO (LGPD).</em>
+        </div>
+        <label class="marcar">
+          <input type="checkbox" name="consentimento" required>
+          Li e concordo com o uso dos meus dados para a manutenção.
+        </label>
+        <button class="botao principal" type="submit">Começar</button>
+      </form>
+    </section>
+
+    <!-- Novo relato -->
+    <section id="tela-relato" hidden>
+      <div class="alerta">⚠️ Use só com o ônibus parado em local seguro.</div>
+      <form id="form-relato" class="cartao" novalidate>
+        <label>Carro (prefixo)
+          <input name="veiculo" list="lista-veiculos" autocomplete="off" maxlength="20" required placeholder="Ex.: 134">
+          <datalist id="lista-veiculos"></datalist>
+        </label>
+
+        <fieldset>
+          <legend>Qual é o defeito?</legend>
+          <div id="categorias" class="grade-opcoes"></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>O ônibus pode seguir viagem com segurança?</legend>
+          <div class="par-opcoes">
+            <label class="opcao"><input type="radio" name="podeSeguir" value="sim"><span>Sim</span></label>
+            <label class="opcao"><input type="radio" name="podeSeguir" value="nao"><span>Não</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Conte o que aconteceu</legend>
+          <div class="gravador">
+            <button type="button" id="btn-gravar" class="botao gravar">🎙️ Gravar áudio</button>
+            <span id="tempo-gravacao" class="tempo" hidden>0:00</span>
+          </div>
+          <p id="aviso-audio" class="dica" hidden></p>
+          <div id="previa-audio" hidden>
+            <audio controls></audio>
+            <button type="button" class="link" id="btn-apagar-audio">Apagar áudio</button>
+          </div>
+          <label>Ou escreva
+            <textarea name="descricao" rows="3" maxlength="2000" placeholder="Ex.: lâmpada do salão apagada no lado direito"></textarea>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Foto (opcional)</legend>
+          <label class="botao secundario arquivo">📷 Tirar foto
+            <input type="file" id="foto" accept="image/*" capture="environment">
+          </label>
+          <div id="previa-foto" hidden>
+            <img alt="Foto do defeito">
+            <button type="button" class="link" id="btn-apagar-foto">Apagar foto</button>
+          </div>
+        </fieldset>
+
+        <details>
+          <summary>Mais informações (opcional)</summary>
+          <label>Km do odômetro
+            <input name="km" inputmode="numeric" pattern="[0-9]*" maxlength="7">
+          </label>
+          <label>Onde está o ônibus
+            <input name="local" maxlength="120" placeholder="Ex.: garagem Jundiaí, rodoviária de Santos">
+          </label>
+        </details>
+
+        <p id="erro-relato" class="erro" role="alert" hidden></p>
+        <button class="botao principal" type="submit">Enviar relato</button>
+      </form>
+    </section>
+
+    <!-- Confirmação -->
+    <section id="tela-enviado" hidden>
+      <div class="cartao centro">
+        <div class="icone-ok">✓</div>
+        <h1 id="titulo-enviado">Relato registrado</h1>
+        <p id="texto-enviado"></p>
+        <button class="botao principal" id="btn-novo">Novo relato</button>
+      </div>
+    </section>
+
+    <!-- Meus relatos -->
+    <section id="tela-meus" hidden>
+      <h1>Meus relatos</h1>
+      <ul id="lista-meus" class="lista"></ul>
+      <p id="meus-vazio" class="dica" hidden>Nenhum relato ainda.</p>
+    </section>
+  </main>
+
+  <nav class="abas" id="abas" hidden>
+    <button data-tela="tela-relato" class="ativa">Novo relato</button>
+    <button data-tela="tela-meus">Meus relatos <span id="pendentes" class="contador" hidden></span></button>
+    <button data-acao="sair">Trocar motorista</button>
+  </nav>
+
+  <script src="/app.js"></script>
+</body>
+</html>
