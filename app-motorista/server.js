@@ -17,6 +17,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data
 const MEDIA_DIR = path.join(DATA_DIR, 'midia');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const CONFIG_DIR = path.join(__dirname, 'config');
+const MARCA_DIR = path.join(__dirname, 'marca'); // logotipo da empresa, fora do Git
 const PAINEL_PIN = process.env.PAINEL_PIN || '';
 const MAX_BODY = 25 * 1024 * 1024; // áudio de até 2 min + foto reduzida, em base64
 
@@ -74,6 +75,8 @@ const TIPOS = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
   '.jpg': 'image/jpeg',
   '.webp': 'image/webp',
   '.webm': 'audio/webm',
@@ -415,6 +418,7 @@ async function rotear(req, res) {
   if (metodo !== 'GET' && metodo !== 'HEAD') return erro(res, 405, 'Método não permitido');
   if (rota === '/') return servirArquivo(res, PUBLIC_DIR, 'index.html', 'no-cache');
   if (rota === '/painel') return servirArquivo(res, PUBLIC_DIR, 'painel.html', 'no-cache');
+  if (rota.startsWith('/marca/')) return servirArquivo(res, MARCA_DIR, decodeURIComponent(rota.slice('/marca/'.length)), 'no-cache');
   return servirArquivo(res, PUBLIC_DIR, decodeURIComponent(rota.slice(1)), 'no-cache');
 }
 

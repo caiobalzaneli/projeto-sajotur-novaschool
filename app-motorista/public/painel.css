@@ -5,7 +5,7 @@
 
 .indicadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .indicador { background: #fff; border-radius: 12px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-.indicador b { display: block; font-size: 1.5rem; color: var(--azul); }
+.indicador b { display: block; font-size: 1.5rem; color: var(--marca); }
 .indicador span { font-size: .8rem; color: var(--suave); }
 
 .barra { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
@@ -16,15 +16,15 @@
 .relato header { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
 .relato h2 { font-size: 1.05rem; margin: 0; }
 .etiquetas { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
-.etiqueta { font-size: .7rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--azul-claro); color: var(--azul); white-space: nowrap; }
+.etiqueta { font-size: .7rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--marca-clara); color: var(--marca); white-space: nowrap; }
 .etiqueta.critico, .etiqueta.parado { background: #fbeceb; color: var(--vermelho); }
 .etiqueta.simples { background: #e5f4e9; color: var(--verde); }
 .etiqueta.incompleto { background: #fff4d6; color: #7a5600; }
 .meta { font-size: .8rem; color: var(--suave); margin: 6px 0; }
 .descricao { margin: 6px 0; white-space: pre-wrap; }
 .relato audio { width: 100%; margin: 6px 0; }
-.transcricao { background: var(--azul-claro); border-radius: 8px; padding: 8px 10px; margin: 4px 0 8px; font-size: .95rem; white-space: pre-wrap; }
-.transcricao::before { content: "Transcrição automática"; display: block; font-size: .7rem; font-weight: 700; color: var(--azul); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 2px; }
+.transcricao { background: var(--marca-clara); border-radius: 8px; padding: 8px 10px; margin: 4px 0 8px; font-size: .95rem; white-space: pre-wrap; }
+.transcricao::before { content: "Transcrição automática"; display: block; font-size: .7rem; font-weight: 700; color: var(--marca); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 2px; }
 .transcricao.aguardando, .transcricao.falhou { background: #f1f3f5; color: var(--suave); font-style: italic; }
 .aviso-transcricao { background: #fff4d6; border-left: 4px solid var(--amarelo); padding: 8px 12px; border-radius: 8px; font-size: .85rem; margin: -4px 0 14px; }
 .relato .foto img { max-width: 100%; max-height: 200px; border-radius: 8px; display: block; margin: 6px 0; }

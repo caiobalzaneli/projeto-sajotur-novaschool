@@ -80,7 +80,7 @@ function gerar(ips, dias) {
     extensao('2.5.29.17', false, nomesAlternativos) // subjectAltName
   );
 
-  const emissor = nome('Sajotur Relato de defeito (rede local)');
+  const emissor = nome('Relato de defeito (rede local)');
   const tbs = seq(
     explicito(0, inteiro(Buffer.from([2]))), // versão 3
     inteiro(crypto.randomBytes(16)),

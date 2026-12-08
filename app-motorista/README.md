@@ -1,13 +1,13 @@
 # App do motorista · Relato de defeito (protótipo)
 
-Protótipo da etapa **G1 · Relato do defeito** do TO-BE do Projeto Sajotur (candidata C).
+Protótipo da etapa **G1 · Relato do defeito** do TO-BE do projeto (candidata C).
 O motorista relata o defeito pelo celular e a oficina recebe o relato num painel, onde registra a OS aberta no Auto.Sky.
 
 **Escopo desta versão (decidido em 08/12/2026):**
 - Web app instalável (PWA): abre pelo navegador e pode ser fixado na tela inicial, sem loja de aplicativos.
-- Servidor local, com dados num arquivo SQLite na rede da Sajotur.
+- Servidor local, com dados num arquivo SQLite na rede da empresa.
 - Sem IA para interpretar o relato: a interpretação e o agente A1 (pré-OS automática no Auto.Sky) ficam para uma próxima versão.
-- **Transcrição dos áudios com Whisper local** (acrescentada em 08/12/2026): o áudio vira texto no próprio computador do servidor, sem sair da Sajotur.
+- **Transcrição dos áudios com Whisper local** (acrescentada em 08/12/2026): o áudio vira texto no próprio computador do servidor, sem sair da empresa.
 
 ## O que o app faz
 
@@ -32,6 +32,9 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
   - tempo do relato até a OS (mediana);
   - relatos sugeridos como defeito simples.
 - Exportação para Excel (CSV com `;`, pronto para abrir no Excel em português), incluindo a transcrição.
+
+## Logotipo da empresa (fora do Git)
+O logotipo **não fica no repositório**. Para mostrá-lo no cabeçalho do app e do painel, salve o arquivo como `app-motorista/marca/logo.png`, de preferência em branco com fundo transparente. Sem esse arquivo, o cabeçalho mostra só o título. A pasta `marca/` é ignorada pelo Git.
 
 ## Transcrição dos áudios (Whisper local)
 - O `transcrever.py` usa o **faster-whisper**, uma versão leve do Whisper, que é de código aberto e gratuito. O servidor manda os áudios para ele **um de cada vez**.
