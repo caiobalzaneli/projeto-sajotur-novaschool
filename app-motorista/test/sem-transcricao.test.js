@@ -10,6 +10,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relatos-'));
 process.env.DATA_DIR = dir;
 process.env.PAINEL_PIN = '4321';
 process.env.PYTHON = path.join(dir, 'python-que-nao-existe');
+process.env.ANALISE = 'off';
 const { iniciar } = require('../server');
 
 let servidor;

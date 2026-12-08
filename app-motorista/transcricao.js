@@ -1,36 +1,56 @@
 'use strict';
 // Fila de transcrição: manda cada áudio novo para o transcrever.py (Whisper local), um por vez.
+// Transcreve o áudio do relato e o áudio das respostas do motorista às perguntas da oficina.
 // Se o Python ou o faster-whisper não estiverem instalados, o servidor segue funcionando sem transcrição.
 
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const readline = require('node:readline');
 
-function criarTranscricao({ db, mediaDir, recalcularCompleto }) {
+// Cada tipo de áudio fica numa tabela: o relato em "relatos" e as respostas em "rodadas".
+const TABELAS = { relato: 'relatos', resposta: 'rodadas' };
+
+function criarTranscricao({ db, mediaDir, aoTranscrever = () => {}, aoMudarSituacao = () => {} }) {
   const desligada = (process.env.TRANSCRICAO || '').toLowerCase() === 'off';
   const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
   const script = process.env.TRANSCRITOR_SCRIPT || path.join(__dirname, 'transcrever.py');
 
-  const fila = [];
+  const fila = []; // chaves "relato:<id>" ou "resposta:<id>"
   let processo = null;
   let pronto = false;
-  let ocupado = null; // id em transcrição
+  let ocupado = null; // chave em transcrição
   let situacao = desligada ? 'desligada' : 'iniciando';
 
-  const marcar = db.prepare('UPDATE relatos SET transcricao_status = ?, transcricao = ? WHERE id = ?');
-  const buscar = db.prepare('SELECT id, audio FROM relatos WHERE id = ?');
+  const sql = Object.fromEntries(Object.entries(TABELAS).map(([tipo, tabela]) => [tipo, {
+    marcar: db.prepare(`UPDATE ${tabela} SET transcricao_status = ?, transcricao = ? WHERE id = ?`),
+    buscar: db.prepare(`SELECT id, audio FROM ${tabela} WHERE id = ?`),
+  }]));
+
+  function separar(chave) {
+    const i = chave.indexOf(':');
+    const tipo = chave.slice(0, i);
+    const bruto = chave.slice(i + 1);
+    return { tipo, id: tipo === 'resposta' ? Number(bruto) : bruto };
+  }
 
   function log(msg) {
     console.log(`[transcrição] ${msg}`);
   }
 
+  function mudar(nova) {
+    if (situacao === nova) return;
+    situacao = nova;
+    aoMudarSituacao(nova);
+  }
+
   function proximo() {
     if (!pronto || ocupado || !fila.length) return;
-    const id = fila.shift();
-    const r = buscar.get(id);
+    const chave = fila.shift();
+    const { tipo, id } = separar(chave);
+    const r = sql[tipo]?.buscar.get(id);
     if (!r || !r.audio) return proximo();
-    ocupado = id;
-    processo.stdin.write(JSON.stringify({ id, arquivo: path.join(mediaDir, r.audio) }) + '\n');
+    ocupado = chave;
+    processo.stdin.write(JSON.stringify({ id: chave, arquivo: path.join(mediaDir, r.audio) }) + '\n');
   }
 
   function iniciar() {
@@ -46,15 +66,15 @@ function criarTranscricao({ db, mediaDir, recalcularCompleto }) {
       if (erros.length > 20) erros.shift();
     });
     processo.on('error', (e) => {
-      situacao = 'indisponivel';
+      mudar('indisponivel');
       log(`não foi possível iniciar o Python (${python}): ${e.message}. Os áudios ficam guardados e serão transcritos quando a transcrição for instalada.`);
     });
     processo.on('exit', (codigo) => {
       if (situacao === 'indisponivel') return;
-      situacao = 'indisponivel';
       pronto = false;
       if (ocupado) fila.unshift(ocupado); // tenta de novo no próximo início
       ocupado = null;
+      mudar('indisponivel');
       log(`o processo de transcrição parou (código ${codigo}). ${erros.join('').trim().split('\n').slice(-3).join(' ')}`);
     });
     processo.stdin.on('error', () => {}); // processo encerrado no meio de uma escrita
@@ -63,46 +83,55 @@ function criarTranscricao({ db, mediaDir, recalcularCompleto }) {
       let msg;
       try { msg = JSON.parse(linha); } catch { return; }
       if (msg.falha) {
-        situacao = 'indisponivel';
-        return log(`indisponível: ${msg.falha}`);
+        log(`indisponível: ${msg.falha}`);
+        return mudar('indisponivel');
       }
       if (msg.pronto) {
         pronto = true;
-        situacao = 'ativa';
         log(`ativa (modelo ${msg.modelo}). ${fila.length} áudio(s) na fila.`);
+        mudar('ativa');
         return proximo();
       }
       if (msg.id && msg.id === ocupado) {
+        const { tipo, id } = separar(msg.id);
         if (msg.erro) {
-          marcar.run('erro', null, msg.id);
-          log(`erro no relato ${msg.id}: ${msg.erro}`);
+          sql[tipo].marcar.run('erro', null, id);
+          log(`erro no áudio ${msg.id}: ${msg.erro}`);
         } else {
-          marcar.run('ok', msg.texto || '', msg.id);
-          recalcularCompleto(msg.id);
+          sql[tipo].marcar.run('ok', msg.texto || '', id);
         }
         ocupado = null;
+        try {
+          aoTranscrever(tipo, id, msg.erro ? { erro: msg.erro } : { texto: msg.texto || '' });
+        } catch (e) {
+          log(`erro ao tratar a transcrição de ${msg.id}: ${e.message}`);
+        }
         proximo();
       }
     });
 
     // Áudios que chegaram enquanto a transcrição estava desligada ou indisponível,
     // e os que deram erro antes (por exemplo, por uma versão incompatível já corrigida): tenta de novo.
-    for (const { id } of db.prepare(
-      "SELECT id FROM relatos WHERE audio IS NOT NULL AND (transcricao_status IS NULL OR transcricao_status IN ('pendente', 'erro')) ORDER BY recebido_em"
-    ).all()) {
-      marcar.run('pendente', null, id);
-      fila.push(id);
+    for (const [tipo, tabela] of Object.entries(TABELAS)) {
+      for (const { id } of db.prepare(
+        `SELECT id FROM ${tabela} WHERE audio IS NOT NULL AND (transcricao_status IS NULL OR transcricao_status IN ('pendente', 'erro'))`
+      ).all()) {
+        sql[tipo].marcar.run('pendente', null, id);
+        fila.push(`${tipo}:${id}`);
+      }
     }
   }
 
   return {
     iniciar,
-    enfileirar(id) {
-      marcar.run('pendente', null, id);
-      fila.push(id);
+    enfileirar(id, tipo = 'relato') {
+      sql[tipo].marcar.run('pendente', null, id);
+      fila.push(`${tipo}:${id}`);
       proximo();
     },
     situacao: () => situacao,
+    // Ainda vale esperar pelo texto do áudio? (ativa ou carregando o modelo)
+    vaiTranscrever: () => situacao === 'ativa' || situacao === 'iniciando',
     parar() {
       if (processo && processo.exitCode === null) {
         situacao = 'indisponivel';

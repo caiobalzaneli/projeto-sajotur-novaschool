@@ -205,29 +205,6 @@ function montarCategorias() {
 }
 
 // ---------- Áudio ----------
-let gravador = null;
-let audioBlob = null;
-let cronometro = null;
-
-function avisoAudio(texto) {
-  const el = $('#aviso-audio');
-  el.hidden = !texto;
-  el.textContent = texto || '';
-}
-
-function prepararGravador() {
-  const botao = $('#btn-gravar');
-  if (!window.isSecureContext) {
-    botao.disabled = true;
-    avisoAudio('A gravação de áudio precisa de conexão segura (https). Por enquanto, escreva o relato.');
-  } else if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-    botao.disabled = true;
-    avisoAudio('Este celular não permite gravar áudio pelo navegador. Escreva o relato.');
-  }
-  botao.addEventListener('click', alternarGravacao);
-  $('#btn-apagar-audio').addEventListener('click', () => mostrarAudio(null));
-}
-
 function tipoAudio() {
   for (const t of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']) {
     if (MediaRecorder.isTypeSupported?.(t)) return t;
@@ -235,55 +212,96 @@ function tipoAudio() {
   return '';
 }
 
-async function alternarGravacao() {
-  if (gravador?.state === 'recording') {
-    gravador.stop();
-    return;
+// Um gravador para cada lugar do app (relato e respostas às perguntas da oficina).
+function criarGravador({ botao, tempo, aviso, previa, apagar, rotulo, rotuloDeNovo, semAudio }) {
+  let gravador = null;
+  let blob = null;
+  let cronometro = null;
+
+  function avisar(texto) {
+    aviso.hidden = !texto;
+    aviso.textContent = texto || '';
   }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const tipo = tipoAudio();
-    const pedacos = [];
-    gravador = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined);
-    gravador.ondataavailable = (e) => { if (e.data.size) pedacos.push(e.data); };
-    gravador.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop());
-      clearInterval(cronometro);
-      mostrarAudio(new Blob(pedacos, { type: (gravador.mimeType || tipo || 'audio/webm').split(';')[0] }));
-      estadoGravando(false);
-    };
-    gravador.start();
-    const inicio = Date.now();
-    cronometro = setInterval(() => {
-      const s = Math.floor((Date.now() - inicio) / 1000);
-      $('#tempo-gravacao').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-      if (s >= MAX_SEGUNDOS_AUDIO) gravador.stop();
-    }, 250);
-    avisoAudio('');
-    estadoGravando(true);
-  } catch {
-    avisoAudio('Não foi possível usar o microfone. Libere a permissão no navegador ou escreva o relato.');
+
+  function estado(ativo) {
+    botao.classList.toggle('ativo', ativo);
+    botao.textContent = ativo ? '⏹️ Parar gravação' : blob ? rotuloDeNovo : rotulo;
+    tempo.hidden = !ativo;
+    if (ativo) tempo.textContent = '0:00';
   }
+
+  function mostrar(novo) {
+    blob = novo && novo.size ? novo : null;
+    const player = $('audio', previa);
+    if (player.src) URL.revokeObjectURL(player.src);
+    player.removeAttribute('src');
+    if (blob) player.src = URL.createObjectURL(blob);
+    previa.hidden = !blob;
+    estado(false);
+  }
+
+  async function alternar() {
+    if (gravador?.state === 'recording') {
+      gravador.stop();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const tipo = tipoAudio();
+      const pedacos = [];
+      const g = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined);
+      gravador = g;
+      g.ondataavailable = (e) => { if (e.data.size) pedacos.push(e.data); };
+      g.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        clearInterval(cronometro);
+        mostrar(new Blob(pedacos, { type: (g.mimeType || tipo || 'audio/webm').split(';')[0] }));
+      };
+      g.start();
+      const inicio = Date.now();
+      cronometro = setInterval(() => {
+        const seg = Math.floor((Date.now() - inicio) / 1000);
+        tempo.textContent = `${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}`;
+        if (seg >= MAX_SEGUNDOS_AUDIO && g.state === 'recording') g.stop();
+      }, 250);
+      avisar('');
+      estado(true);
+    } catch {
+      avisar(`Não foi possível usar o microfone. Libere a permissão no navegador ou ${semAudio}.`);
+    }
+  }
+
+  if (!window.isSecureContext) {
+    botao.disabled = true;
+    avisar(`A gravação de áudio precisa de conexão segura (https). Por enquanto, ${semAudio}.`);
+  } else if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    botao.disabled = true;
+    avisar(`Este celular não permite gravar áudio pelo navegador. ${semAudio[0].toUpperCase()}${semAudio.slice(1)}.`);
+  }
+  botao.addEventListener('click', alternar);
+  apagar.addEventListener('click', () => mostrar(null));
+
+  return {
+    get audio() { return blob; },
+    gravando: () => gravador?.state === 'recording',
+    limpar: () => mostrar(null),
+  };
 }
 
-function estadoGravando(ativo) {
-  const botao = $('#btn-gravar');
-  botao.classList.toggle('ativo', ativo);
-  botao.textContent = ativo ? '⏹️ Parar gravação' : audioBlob ? '🎙️ Gravar de novo' : '🎙️ Gravar áudio';
-  const tempo = $('#tempo-gravacao');
-  tempo.hidden = !ativo;
-  if (ativo) tempo.textContent = '0:00';
-}
+let gravadorRelato = null;
+let gravadorResposta = null;
 
-function mostrarAudio(blob) {
-  audioBlob = blob && blob.size ? blob : null;
-  const previa = $('#previa-audio');
-  const player = $('audio', previa);
-  if (player.src) URL.revokeObjectURL(player.src);
-  player.removeAttribute('src');
-  if (audioBlob) player.src = URL.createObjectURL(audioBlob);
-  previa.hidden = !audioBlob;
-  estadoGravando(false);
+function prepararGravadores() {
+  gravadorRelato = criarGravador({
+    botao: $('#btn-gravar'), tempo: $('#tempo-gravacao'), aviso: $('#aviso-audio'),
+    previa: $('#previa-audio'), apagar: $('#btn-apagar-audio'),
+    rotulo: '🎙️ Gravar áudio', rotuloDeNovo: '🎙️ Gravar de novo', semAudio: 'escreva o relato',
+  });
+  gravadorResposta = criarGravador({
+    botao: $('#btn-gravar-resposta'), tempo: $('#tempo-gravacao-resposta'), aviso: $('#aviso-audio-resposta'),
+    previa: $('#previa-audio-resposta'), apagar: $('#btn-apagar-audio-resposta'),
+    rotulo: '🎙️ Gravar resposta', rotuloDeNovo: '🎙️ Gravar de novo', semAudio: 'escreva as respostas',
+  });
 }
 
 // ---------- Foto ----------
@@ -346,7 +364,7 @@ function mostrarErro(texto) {
 
 async function enviarRelato(e) {
   e.preventDefault();
-  if (gravador?.state === 'recording') return mostrarErro('Pare a gravação antes de enviar.');
+  if (gravadorRelato.gravando()) return mostrarErro('Pare a gravação antes de enviar.');
   const f = e.target;
   const dados = new FormData(f);
   let veiculo = String(dados.get('veiculo') || '').trim();
@@ -363,7 +381,7 @@ async function enviarRelato(e) {
   }
   if (!categoria) return mostrarErro('Escolha o tipo de defeito.');
   if (!podeSeguir) return mostrarErro('Responda se o ônibus pode seguir viagem.');
-  if (!audioBlob && !descricao) return mostrarErro('Grave um áudio ou escreva o que aconteceu.');
+  if (!gravadorRelato.audio && !descricao) return mostrarErro('Grave um áudio ou escreva o que aconteceu.');
   mostrarErro('');
 
   const item = {
@@ -377,7 +395,7 @@ async function enviarRelato(e) {
     km: km ? Number(km) : null,
     local: String(dados.get('local') || '').trim(),
     criadoEm: new Date().toISOString(),
-    audio: audioBlob,
+    audio: gravadorRelato.audio,
     foto: fotoBlob,
     erro: null,
   };
@@ -386,7 +404,7 @@ async function enviarRelato(e) {
 
   f.reset();
   f.veiculo.value = veiculo;
-  mostrarAudio(null);
+  gravadorRelato.limpar();
   mostrarFoto(null);
 
   const enviados = await sincronizar();
@@ -399,6 +417,114 @@ async function enviarRelato(e) {
     $('#texto-enviado').textContent += ' Como o ônibus não pode seguir, avise também o tráfego pelo canal de sempre.';
   }
   mostrarTela('tela-enviado');
+  if (chegou) acompanharConferencia({ id: item.id, veiculo, categoria });
+}
+
+// ---------- Perguntas da oficina ----------
+// Depois do envio, a IA confere o relato e pode fazer perguntas (qual roda, qual poltrona...).
+let conferencia = 0; // muda a cada nova espera, para cancelar a anterior
+let perguntasAbertas = null; // { relato, numero, perguntas }
+
+async function buscarPerguntas(id) {
+  const resp = await fetch(`/api/relatos/${id}/perguntas?matricula=${encodeURIComponent(perfil.matricula)}`);
+  if (!resp.ok) throw new Error(`Erro ${resp.status}`);
+  return resp.json();
+}
+
+async function acompanharConferencia(relato, textoEspera) {
+  const minha = ++conferencia;
+  const caixa = $('#conferindo');
+  const resultado = $('#resultado-conferencia');
+  $('span:last-child', caixa).textContent = textoEspera || 'Conferindo se o relato está completo para a oficina…';
+  caixa.hidden = false;
+  resultado.hidden = true;
+  const fim = Date.now() + 3 * 60 * 1000; // a transcrição do áudio pode levar até 1 a 2 minutos
+  let ultima = null;
+  while (Date.now() < fim && minha === conferencia) {
+    try {
+      ultima = await buscarPerguntas(relato.id);
+      if (ultima.situacao !== 'analisando') break;
+    } catch { /* sem rede agora: tenta de novo */ }
+    await new Promise((ok) => setTimeout(ok, 3000));
+  }
+  if (minha !== conferencia) return; // o motorista saiu da tela
+  caixa.hidden = true;
+  if (ultima?.situacao === 'perguntas') return abrirPerguntas(relato, ultima);
+  const textos = {
+    completa: 'Relato completo. A oficina tem o que precisa. Obrigado!',
+    analisando: 'Se a oficina precisar de mais detalhes, as perguntas vão aparecer em "Meus relatos".',
+  };
+  resultado.textContent = textos[ultima?.situacao] || '';
+  resultado.hidden = !resultado.textContent;
+  atualizarPerguntasPendentes();
+}
+
+function abrirPerguntas(relato, dados) {
+  perguntasAbertas = { relato, numero: dados.rodada.numero, perguntas: dados.rodada.perguntas };
+  $('#perguntas-relato').textContent = `Carro ${relato.veiculo} · ${nomeCategoria(relato.categoria)}. Responda o que souber. Se não souber, toque em "Não sei".`;
+  $('#lista-perguntas').replaceChildren(...dados.rodada.perguntas.map((texto, i) => {
+    const caixa = Object.assign(document.createElement('div'), { className: 'pergunta-item' });
+    const rotulo = document.createElement('label');
+    const pergunta = Object.assign(document.createElement('span'), { className: 'texto-pergunta', textContent: `${i + 1}. ${texto}` });
+    const campo = Object.assign(document.createElement('textarea'), { name: `resposta${i}`, rows: 2, maxLength: 500 });
+    rotulo.append(pergunta, campo);
+    const naoSei = Object.assign(document.createElement('button'), { type: 'button', className: 'link nao-sei', textContent: 'Não sei' });
+    naoSei.addEventListener('click', () => { campo.value = 'Não sei'; });
+    caixa.append(rotulo, naoSei);
+    return caixa;
+  }));
+  $('#resposta-por-audio').hidden = !dados.respostaPorAudio;
+  gravadorResposta.limpar();
+  erroPerguntas('');
+  mostrarTela('tela-perguntas');
+}
+
+function erroPerguntas(texto) {
+  const el = $('#erro-perguntas');
+  el.hidden = !texto;
+  el.textContent = texto || '';
+}
+
+async function enviarRespostas(e) {
+  e.preventDefault();
+  if (!perguntasAbertas) return;
+  if (gravadorResposta.gravando()) return erroPerguntas('Pare a gravação antes de enviar.');
+  const respostas = perguntasAbertas.perguntas.map((_, i) => e.target[`resposta${i}`].value.trim());
+  const audio = gravadorResposta.audio;
+  if (!audio && !respostas.some(Boolean)) return erroPerguntas('Responda pelo menos uma pergunta ou grave um áudio.');
+  const botao = $('button[type=submit]', e.target);
+  botao.disabled = true;
+  try {
+    const corpo = { matricula: perfil.matricula, numero: perguntasAbertas.numero, respostas };
+    if (audio) corpo.audio = { mime: audio.type, data: await blobParaBase64(audio) };
+    const resp = await fetch(`/api/relatos/${perguntasAbertas.relato.id}/respostas`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+    });
+    const dados = await resp.json().catch(() => ({}));
+    if (!resp.ok) return erroPerguntas(dados.erro || `Não foi possível enviar (erro ${resp.status}).`);
+    const relato = perguntasAbertas.relato;
+    perguntasAbertas = null;
+    $('#titulo-enviado').textContent = 'Respostas enviadas';
+    $('#texto-enviado').textContent = 'Obrigado! As respostas foram para a oficina junto com o relato.';
+    mostrarTela('tela-enviado');
+    acompanharConferencia(relato, 'Conferindo as respostas…');
+  } catch {
+    erroPerguntas('Sem sinal agora. Tente de novo quando tiver internet; as respostas ficam na tela.');
+  } finally {
+    botao.disabled = false;
+  }
+}
+
+// Contador vermelho em "Meus relatos" quando a oficina fez perguntas.
+async function atualizarPerguntasPendentes(lista) {
+  if (!perfil) return;
+  try {
+    const relatos = lista || await (await fetch(`/api/relatos?matricula=${encodeURIComponent(perfil.matricula)}`)).json();
+    const n = relatos.filter((r) => r.perguntasPendentes).length;
+    const el = $('#com-perguntas');
+    el.hidden = n === 0;
+    el.textContent = n;
+  } catch { /* sem rede */ }
 }
 
 // ---------- Meus relatos ----------
@@ -411,6 +537,7 @@ async function mostrarMeus() {
       const resp = await fetch(`/api/relatos?matricula=${encodeURIComponent(perfil.matricula)}`);
       if (resp.ok) remotos = await resp.json();
     } catch { /* sem rede */ }
+    atualizarPerguntasPendentes(remotos);
   }
   const linhas = [
     ...locais.map((i) => ({
@@ -418,7 +545,9 @@ async function mostrarMeus() {
       status: i.erro ? `Não enviado: ${i.erro}` : 'Aguardando sinal para enviar', classe: i.erro ? 'erro' : 'pendente', id: i.id, erro: i.erro,
     })),
     ...remotos.map((r) => ({
-      ...r, status: NOMES_STATUS[r.status] + (r.numero_os ? ` · OS ${r.numero_os}` : ''), classe: r.status,
+      ...r,
+      status: r.perguntasPendentes ? 'A oficina fez perguntas sobre este relato' : NOMES_STATUS[r.status] + (r.numero_os ? ` · OS ${r.numero_os}` : ''),
+      classe: r.perguntasPendentes ? `${r.status} com-perguntas` : r.status,
     })),
   ];
   lista.replaceChildren(...linhas.map((l) => {
@@ -434,6 +563,19 @@ async function mostrarMeus() {
       apagar.addEventListener('click', async () => { await fila.remover(l.id); await atualizarContador(); mostrarMeus(); });
       li.append(apagar);
     }
+    if (l.perguntasPendentes) {
+      const responder = Object.assign(document.createElement('button'), { className: 'botao principal responder', textContent: 'Responder perguntas' });
+      responder.addEventListener('click', async () => {
+        try {
+          const dados = await buscarPerguntas(l.id);
+          if (dados.situacao === 'perguntas') abrirPerguntas({ id: l.id, veiculo: l.veiculo, categoria: l.categoria }, dados);
+          else mostrarMeus();
+        } catch {
+          alert('Sem sinal agora. Tente de novo quando tiver internet.');
+        }
+      });
+      li.append(responder);
+    }
     return li;
   }));
   $('#meus-vazio').hidden = linhas.length > 0;
@@ -441,6 +583,7 @@ async function mostrarMeus() {
 
 // ---------- Navegação ----------
 function mostrarTela(id) {
+  if (id !== 'tela-enviado') conferencia++; // para de esperar a conferência do relato
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id;
   for (const b of document.querySelectorAll('#abas button[data-tela]')) b.classList.toggle('ativa', b.dataset.tela === id);
   $('#abas').hidden = id === 'tela-cadastro';
@@ -452,9 +595,13 @@ function iniciar() {
   atualizarConexao();
   window.addEventListener('online', () => { atualizarConexao(); sincronizar(); });
   window.addEventListener('offline', atualizarConexao);
-  setInterval(() => { if (navigator.onLine) sincronizar(); }, 30000);
+  setInterval(() => {
+    if (!navigator.onLine) return;
+    sincronizar();
+    atualizarPerguntasPendentes();
+  }, 30000);
 
-  prepararGravador();
+  prepararGravadores();
   prepararFoto();
   carregarConfig();
 
@@ -467,6 +614,8 @@ function iniciar() {
   });
   $('#form-relato').addEventListener('submit', enviarRelato);
   $('#btn-novo').addEventListener('click', () => mostrarTela('tela-relato'));
+  $('#form-perguntas').addEventListener('submit', enviarRespostas);
+  $('#btn-responder-depois').addEventListener('click', () => mostrarTela('tela-meus'));
   $('#abas').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -483,6 +632,7 @@ function iniciar() {
 
   mostrarTela(perfil ? 'tela-relato' : 'tela-cadastro');
   migrarFilaAntiga().then(() => { atualizarContador(); sincronizar(); });
+  atualizarPerguntasPendentes();
 
   // Com certificado autoassinado o navegador recusa o modo offline; o resto do app funciona.
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});

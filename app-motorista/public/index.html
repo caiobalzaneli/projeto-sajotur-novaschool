@@ -73,7 +73,7 @@
             <span id="tempo-gravacao" class="tempo" hidden>0:00</span>
           </div>
           <p id="aviso-audio" class="dica" hidden></p>
-          <div id="previa-audio" hidden>
+          <div id="previa-audio" class="previa-audio" hidden>
             <audio controls></audio>
             <button type="button" class="link" id="btn-apagar-audio">Apagar áudio</button>
           </div>
@@ -114,8 +114,36 @@
         <div class="icone-ok">✓</div>
         <h1 id="titulo-enviado">Relato registrado</h1>
         <p id="texto-enviado"></p>
+        <p id="conferindo" class="conferindo" hidden><span class="girando" aria-hidden="true"></span> <span>Conferindo se o relato está completo para a oficina…</span></p>
+        <p id="resultado-conferencia" class="dica" hidden></p>
         <button class="botao principal" id="btn-novo">Novo relato</button>
       </div>
+    </section>
+
+    <!-- Perguntas da oficina (feitas pela IA para completar o relato) -->
+    <section id="tela-perguntas" hidden>
+      <h1>A oficina precisa de mais detalhes</h1>
+      <form id="form-perguntas" class="cartao" novalidate>
+        <p id="perguntas-relato" class="dica"></p>
+        <div id="lista-perguntas"></div>
+
+        <fieldset id="resposta-por-audio">
+          <legend>Prefere falar? Grave um áudio respondendo</legend>
+          <div class="gravador">
+            <button type="button" id="btn-gravar-resposta" class="botao gravar">🎙️ Gravar resposta</button>
+            <span id="tempo-gravacao-resposta" class="tempo" hidden>0:00</span>
+          </div>
+          <p id="aviso-audio-resposta" class="dica" hidden></p>
+          <div id="previa-audio-resposta" class="previa-audio" hidden>
+            <audio controls></audio>
+            <button type="button" class="link" id="btn-apagar-audio-resposta">Apagar áudio</button>
+          </div>
+        </fieldset>
+
+        <p id="erro-perguntas" class="erro" role="alert" hidden></p>
+        <button class="botao principal" type="submit">Enviar respostas</button>
+        <button type="button" class="link" id="btn-responder-depois">Responder depois</button>
+      </form>
     </section>
 
     <!-- Meus relatos -->
@@ -128,7 +156,7 @@
 
   <nav class="abas" id="abas" hidden>
     <button data-tela="tela-relato" class="ativa">Novo relato</button>
-    <button data-tela="tela-meus">Meus relatos <span id="pendentes" class="contador" hidden></span></button>
+    <button data-tela="tela-meus">Meus relatos <span id="pendentes" class="contador" hidden></span><span id="com-perguntas" class="contador pergunta" title="Perguntas da oficina" hidden></span></button>
     <button data-acao="sair">Trocar motorista</button>
   </nav>
 
