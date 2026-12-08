@@ -79,7 +79,7 @@ async function carregarIndicadores() {
     erro_webhook: 'O n8n respondeu com erro ou num formato inesperado. Veja a execução no n8n e a janela do servidor.',
     sem_chave: 'A chave do OpenRouter foi recusada. Apague o arquivo chave-openrouter.txt e rode o iniciar.bat de novo para colar a chave certa.',
     sem_credito: 'Acabou o crédito no OpenRouter. Coloque mais crédito em openrouter.ai, em Credits; os relatos sem análise são tentados de novo sozinhos.',
-    erro_ia: 'A IA respondeu com erro ou num formato inesperado. Veja a mensagem na janela do servidor; se persistir, troque o modelo (ANALISE_MODELO no iniciar.bat).',
+    erro_ia: 'A IA respondeu com erro ou num formato inesperado. Veja a mensagem na janela do servidor; se persistir, troque o modelo (LLM_MODELO no iniciar.bat).',
   };
   avisoIA.textContent = avisosIA[i.analise] || '';
   avisoIA.hidden = !avisosIA[i.analise];

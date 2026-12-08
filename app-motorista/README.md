@@ -77,7 +77,8 @@ O logotipo **não fica no repositório**. Para mostrá-lo no cabeçalho do app e
   1. Crie uma chave em https://openrouter.ai, em Keys, e coloque crédito na conta, em Credits.
   2. Na primeira vez, o `iniciar.bat` pede a chave e a guarda em `chave-openrouter.txt`. Esse arquivo não vai para o GitHub. Para trocar a chave, apague o arquivo e rode o `iniciar.bat` de novo.
   3. Para usar sem a IA, aperte Enter quando o `iniciar.bat` pedir a chave.
-- **Modelo:** fica na linha `set "ANALISE_MODELO=openai/gpt-4o-mini"` do `iniciar.bat`. Escolha em https://openrouter.ai/models um modelo que aceite **structured outputs**. Modelos maiores fazem perguntas melhores e custam mais.
+- **Modelo:** fica nas linhas `LLM_PROVEDOR`, `LLM_BASE_URL` e `LLM_MODELO` do topo do `iniciar.bat`. Hoje: `deepseek/deepseek-v4.1-flash`, pelo OpenRouter. Para trocar, mude o nome do modelo conforme https://openrouter.ai/models.
+- **Saída estruturada:** o servidor pede ao OpenRouter a resposta no formato exato que o app espera (`json_schema`). Se o modelo não aceitar esse recurso, o servidor passa sozinho a pedir o JSON pelas instruções e avisa na janela do servidor.
 - **Alternativa com o n8n:** preencha `ANALISE_WEBHOOK` no `iniciar.bat`. Com o webhook preenchido, o servidor usa o n8n no lugar do OpenRouter direto. Veja [`n8n/README.md`](n8n/README.md).
 - **Ordem:** a análise espera a transcrição do áudio terminar. Por isso, a pergunta pode levar um ou dois minutos para chegar ao celular.
 - **O que vai para o OpenRouter:** só texto. Não vão o áudio, a foto, o nome nem a matrícula. O texto do relato sai da empresa, então vale incluir isso no parecer de LGPD (questão 13).
@@ -143,7 +144,8 @@ Variáveis opcionais:
 | `WHISPER_MODELO` | Modelo de voz: `base` (mais rápido), `small` ou `medium` (mais preciso e mais lento) | `small` |
 | `TRANSCRICAO` | `off` desliga a transcrição | ligada |
 | `OPENROUTER_API_KEY` | Chave da API do OpenRouter para a análise pela IA. O `iniciar.bat` lê de `chave-openrouter.txt` | — |
-| `ANALISE_MODELO` | Modelo do OpenRouter usado na análise | `openai/gpt-4o-mini` |
+| `LLM_MODELO` | Modelo do OpenRouter usado na análise (nome antigo: `ANALISE_MODELO`) | `deepseek/deepseek-v4.1-flash` |
+| `LLM_BASE_URL` | Endereço da API, compatível com a da OpenAI | `https://openrouter.ai/api/v1` |
 | `ANALISE_WEBHOOK` | Endereço do webhook do n8n. Se preenchido, é usado no lugar do OpenRouter direto | — |
 | `ANALISE_WEBHOOK_TOKEN` | Segredo enviado como `Authorization: Bearer ...` ao webhook | — |
 | `ANALISE_MAX_RODADAS` | Máximo de rodadas de perguntas ao motorista | `5` |

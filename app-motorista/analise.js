@@ -6,7 +6,7 @@
 //    em rodadas, até ter tudo ou chegar ao limite de rodadas.
 //
 // A IA fica fora deste servidor, chamada de um destes dois jeitos:
-// - direto pela API do OpenRouter (OPENROUTER_API_KEY, modelo em ANALISE_MODELO), sem precisar do n8n;
+// - direto pela API do OpenRouter (OPENROUTER_API_KEY, modelo em LLM_MODELO), sem precisar do n8n;
 // - por um webhook do n8n (ANALISE_WEBHOOK), em que o fluxo do n8n escolhe o modelo. Veja n8n/README.md.
 // Com os dois configurados, vale o webhook.
 //
@@ -110,8 +110,14 @@ function extrairAnalise(dados) {
 function criarAnalise({ db, categorias, veiculos, transcricao }) {
   const webhook = (process.env.ANALISE_WEBHOOK || '').trim();
   const chaveOpenRouter = (process.env.OPENROUTER_API_KEY || '').trim();
-  const urlOpenRouter = process.env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/chat/completions';
-  const modelo = (process.env.ANALISE_MODELO || '').trim() || 'openai/gpt-4o-mini';
+  // LLM_BASE_URL e LLM_MODELO (com LLM_PROVEDOR=openrouter), como nos outros projetos.
+  // OPENROUTER_URL e ANALISE_MODELO, os nomes antigos, ainda valem.
+  const baseUrl = (process.env.LLM_BASE_URL || '').trim().replace(/\/+$/, '');
+  const urlOpenRouter = process.env.OPENROUTER_URL || `${baseUrl || 'https://openrouter.ai/api/v1'}/chat/completions`;
+  const modelo = (process.env.LLM_MODELO || process.env.ANALISE_MODELO || '').trim() || 'deepseek/deepseek-v4.1-flash';
+  // Nem todo modelo aceita a saída estruturada (json_schema). Se o OpenRouter recusar, o servidor passa a
+  // pedir o JSON pelas instruções (modo texto) e guarda essa escolha até reiniciar.
+  let modoTexto = false;
   const via = webhook ? 'n8n' : chaveOpenRouter ? 'openrouter' : null;
   const desligada = (process.env.ANALISE || '').toLowerCase() === 'off' || !via;
   const token = (process.env.ANALISE_WEBHOOK_TOKEN || '').trim();
@@ -177,19 +183,29 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
   }
 
   // Pela API do OpenRouter, no formato da OpenAI, com saída estruturada no formato do esquema.
+  function corpoOpenRouter(pedido) {
+    const base = { model: modelo, temperature: 0.2 };
+    if (modoTexto) {
+      return { ...base, messages: [
+        { role: 'system', content: `${SISTEMA}\n\nResponda SOMENTE com um objeto JSON válido, sem texto antes ou depois, seguindo exatamente este JSON Schema:\n${JSON.stringify(formato)}` },
+        { role: 'user', content: pedido },
+      ] };
+    }
+    return {
+      ...base,
+      provider: { require_parameters: true }, // só provedores que aceitam a saída estruturada
+      response_format: { type: 'json_schema', json_schema: { name: 'analise_relato', strict: true, schema: formato } },
+      messages: [{ role: 'system', content: SISTEMA }, { role: 'user', content: pedido }],
+    };
+  }
+
   async function chamarOpenRouter(pedido) {
     let resp;
     try {
       resp = await fetch(urlOpenRouter, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chaveOpenRouter}`, 'X-Title': 'Relato de defeito' },
-        body: JSON.stringify({
-          model: modelo,
-          temperature: 0.2,
-          provider: { require_parameters: true }, // só provedores que aceitam a saída estruturada
-          response_format: { type: 'json_schema', json_schema: { name: 'analise_relato', strict: true, schema: formato } },
-          messages: [{ role: 'system', content: SISTEMA }, { role: 'user', content: pedido }],
-        }),
+        body: JSON.stringify(corpoOpenRouter(pedido)),
         signal: AbortSignal.timeout(tempoLimite),
       });
     } catch (e) {
@@ -201,6 +217,12 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
     try { dados = JSON.parse(corpo); } catch { /* corpo não é JSON */ }
     if (!resp.ok || dados?.error) {
       const status = dados?.error?.code || resp.status;
+      // Nenhum provedor do modelo aceita a saída estruturada: tenta de novo pedindo o JSON pelas instruções.
+      if (!modoTexto && (status === 400 || status === 404)) {
+        modoTexto = true;
+        log(`o modelo ${modelo} não aceitou a saída estruturada (${String(dados?.error?.message || corpo).slice(0, 120)}). Passando a pedir o JSON pelas instruções.`);
+        return chamarOpenRouter(pedido);
+      }
       situacao = status === 401 || status === 403 ? 'sem_chave' : status === 402 ? 'sem_credito' : 'erro_ia';
       throw new Error(`o OpenRouter respondeu com erro ${status}: ${String(dados?.error?.message || corpo).slice(0, 200)}`);
     }

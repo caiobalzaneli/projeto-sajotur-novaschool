@@ -12,11 +12,12 @@ process.env.DATA_DIR = dir;
 process.env.PAINEL_PIN = '4321';
 process.env.TRANSCRICAO = 'off';
 process.env.OPENROUTER_API_KEY = 'sk-or-teste';
-process.env.ANALISE_MODELO = 'fornecedor/modelo-teste';
+process.env.LLM_MODELO = 'fornecedor/modelo-teste';
 delete process.env.ANALISE_WEBHOOK;
 
 const pedidos = [];
 let proximaFalha = null;
+let semEstruturada = false; // simula um modelo sem saída estruturada
 const analise = {
   coerente: true, divergencia: '', categoria_sugerida: 'banco', analise_mecanica: 'Reclinação travada.',
   causas_provaveis: ['Trava quebrada'], inspecionar: ['Mecanismo de reclinação'], risco: 'baixo', alerta_seguranca: '',
@@ -28,7 +29,12 @@ const api = http.createServer((req, res) => {
   let corpo = '';
   req.on('data', (d) => { corpo += d; });
   req.on('end', () => {
-    pedidos.push({ url: req.url, headers: req.headers, corpo: JSON.parse(corpo) });
+    const pedido = JSON.parse(corpo);
+    pedidos.push({ url: req.url, headers: req.headers, corpo: pedido });
+    if (semEstruturada && pedido.response_format) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: { code: 404, message: 'No endpoints found that can handle the requested parameters.' } }));
+    }
     res.writeHead(proximaFalha || 200, { 'Content-Type': 'application/json' });
     if (proximaFalha) {
       const codigo = proximaFalha;
@@ -43,7 +49,7 @@ let servidor;
 let base;
 before(async () => {
   await new Promise((ok) => api.listen(0, '127.0.0.1', ok));
-  process.env.OPENROUTER_URL = `http://127.0.0.1:${api.address().port}/api/v1/chat/completions`;
+  process.env.LLM_BASE_URL = `http://127.0.0.1:${api.address().port}/api/v1/`;
   servidor = await require('../server').iniciar(0);
   base = `http://localhost:${servidor.address().port}`;
 });
@@ -98,4 +104,16 @@ test('sem crédito no OpenRouter: avisa no painel e o relato segue', async () =>
   });
   const ind = await (await fetch(base + '/api/painel/indicadores', { headers: { cookie } })).json();
   assert.equal(ind.analise, 'sem_credito');
+});
+
+test('modelo sem saída estruturada: tenta de novo pedindo o JSON pelas instruções', async () => {
+  semEstruturada = true;
+  const antes = pedidos.length;
+  const id = '7b1c2b9a-7d4e-4a1b-9c2d-0000000000bb';
+  await post('/api/relatos', relato(id, 'Apoio de braço solto'));
+  await esperar(async () => (await (await fetch(`${base}/api/relatos/${id}/perguntas?matricula=77`)).json()).situacao === 'perguntas');
+  const [recusado, aceito] = pedidos.slice(antes);
+  assert.ok(recusado.corpo.response_format);
+  assert.equal(aceito.corpo.response_format, undefined);
+  assert.match(aceito.corpo.messages[0].content, /SOMENTE com um objeto JSON/);
 });
