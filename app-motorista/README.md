@@ -12,7 +12,7 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
   - analisa o defeito;
   - pergunta ao motorista o que falta para a OS completa (qual roda, qual poltrona...), em rodadas, até ter tudo.
 
-  A IA é escolhida no n8n. A escolhida é a **OpenAI**, e há também um fluxo alternativo com o Ollama local. Veja [`n8n/README.md`](n8n/README.md).
+  A IA é escolhida no n8n. A escolhida é o **OpenRouter**, e há também fluxos alternativos com a OpenAI direto e com o Ollama local. Veja [`n8n/README.md`](n8n/README.md).
 - O agente A1 (pré-OS automática no Auto.Sky) fica para uma próxima versão.
 
 ## O que o app faz
@@ -73,9 +73,9 @@ node importar-frota.js caminho\do\frota.CSV
 O logotipo **não fica no repositório**. Para mostrá-lo no cabeçalho do app e do painel, salve o arquivo como `app-motorista/marca/logo.png`, de preferência em branco com fundo transparente. Sem esse arquivo, o cabeçalho mostra só o título. A pasta `marca/` é ignorada pelo Git.
 
 ## Análise do relato pela IA (n8n)
-- **Configuração:** cole o endereço do webhook do n8n na linha `set "ANALISE_WEBHOOK="` do `iniciar.bat`. O passo a passo, com o fluxo pronto para a OpenAI, está em [`n8n/README.md`](n8n/README.md).
+- **Configuração:** cole o endereço do webhook do n8n na linha `set "ANALISE_WEBHOOK="` do `iniciar.bat`. O passo a passo, com o fluxo pronto para o OpenRouter, está em [`n8n/README.md`](n8n/README.md).
 - **Ordem:** a análise espera a transcrição do áudio terminar. Por isso, a pergunta pode levar um ou dois minutos para chegar ao celular.
-- **O que vai para o n8n e a OpenAI:** só texto. Não vão o áudio, a foto, o nome nem a matrícula. O texto do relato sai da empresa, então vale incluir isso no parecer de LGPD (questão 13).
+- **O que vai para o n8n e o OpenRouter:** só texto. Não vão o áudio, a foto, o nome nem a matrícula. O texto do relato sai da empresa, então vale incluir isso no parecer de LGPD (questão 13).
 - **Limite de perguntas:** até 3 perguntas por rodada, em até 5 rodadas (`ANALISE_MAX_RODADAS`). Na última rodada, a IA não pergunta mais e lista o que ficou faltando.
 - **É uma ajuda, não uma decisão:** o chefe de oficina confere a análise antes de abrir a OS, principalmente em itens de segurança.
 - **Sem n8n:** sem o webhook ou com o n8n fora do ar, os relatos chegam normalmente. O painel mostra um aviso amarelo, e os relatos sem análise são tentados de novo a cada 2 minutos.
@@ -184,7 +184,7 @@ app-motorista/
 ├── server.js              servidor e API (Node, SQLite embutido)
 ├── transcricao.js         fila de transcrição dos áudios (relato e respostas)
 ├── analise.js             análise do relato pela IA, via webhook do n8n
-├── n8n/                   fluxos do n8n (OpenAI e Ollama) e instruções
+├── n8n/                   fluxos do n8n (OpenRouter, OpenAI e Ollama) e instruções
 ├── certificado.js         gera o certificado https da rede local
 ├── ip-celular.js          escolhe o IP que os celulares devem usar
 ├── transcrever.py         transcrição local (Whisper, via faster-whisper)

@@ -1,0 +1,95 @@
+{
+  "name": "Relato de defeito - analise da IA (OpenRouter)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "relato-defeito",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "9f2c5e3a-3d3c-4e77-9a2a-000000000001",
+      "name": "Relato chegou",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "relato-defeito"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Title",
+              "value": "Relato de defeito"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'openai/gpt-4o-mini', temperature: 0.2, provider: { require_parameters: true }, response_format: { type: 'json_schema', json_schema: { name: 'analise_relato', strict: true, schema: $json.body.esquema } }, messages: [ { role: 'system', content: $json.body.instrucoes }, { role: 'user', content: $json.body.pedido } ] }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "9f2c5e3a-3d3c-4e77-9a2a-000000000002",
+      "name": "OpenRouter",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      },
+      "id": "9f2c5e3a-3d3c-4e77-9a2a-000000000003",
+      "name": "Responder ao servidor",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Relato chegou": {
+      "main": [
+        [
+          {
+            "node": "OpenRouter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter": {
+      "main": [
+        [
+          {
+            "node": "Responder ao servidor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
