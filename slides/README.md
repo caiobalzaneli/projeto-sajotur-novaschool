@@ -1,0 +1,113 @@
+# Slides do projeto
+
+Apresentação do projeto **Manutenção preditiva e cadeia digital da OS**, com 13 slides. Ela cobre o problema, o processo de hoje, três fluxogramas do processo futuro, o que o protótipo já faz, a governança dos agentes, as fases, as metas, os riscos e os próximos passos.
+
+- **Versão para apresentar:** a apresentação foi feita no Claude, como artefato. Para gerar o PowerPoint ou o PDF, abra a apresentação, clique em Exportar (o ícone de download) e coloque o arquivo nesta pasta, por exemplo `slides/apresentacao.pptx` e `slides/apresentacao.pdf`.
+- **Fonte dos slides:** em [`fonte/`](fonte/) ficam:
+  - `deck.json`, com a ordem e as seções;
+  - `deck.css`, com cores, fontes e layout;
+  - `slides/*.html`, um arquivo por slide. As notas para quem apresenta estão no `<aside>` de cada slide.
+
+  Esses arquivos permitem recriar ou alterar a apresentação.
+
+## Roteiro
+
+| # | Slide | Mensagem |
+|---|---|---|
+| 1 | Capa | Do defeito relatado (ou da falha prevista) até o carro liberado |
+| 2 | O ponto de partida | 9.227 OS no ano, R$ 0,33/km, 1.533 km entre falhas, 62% das correias sem OS |
+| 3 | Como é hoje | A OS nasce no papel e só existe no sistema até um dia depois |
+| 4 | Três frentes | Relato de defeito, manutenção preditiva e previsão de peças numa cadeia só |
+| 5 | Fluxograma 1 | Do relato à OS no Auto.Sky (protótipo funcionando) |
+| 6 | Fluxograma 2 | Da OS ao carro liberado, sem papel |
+| 7 | Fluxograma 3 | Prever a falha e a peça antes da quebra |
+| 8 | O que já está pronto | App, transcrição, IA mecânico chefe, perguntas por voz, painel e robô do Auto.Sky |
+| 9 | Governança | O que cada agente decide sozinho e o que passa por uma pessoa |
+| 10 | Implantação | Quatro fases, com a fase 3 (app e OS do relato) em destaque |
+| 11 | Como vamos medir | Metas contra a linha de base de 2026 |
+| 12 | Riscos e controles | Os principais riscos e o controle de cada um |
+| 13 | Próximos passos | Patrocínio, LGPD, fornecedor do Auto.Sky e lista de defeitos simples |
+
+## Fluxogramas
+
+Os fluxogramas a seguir repetem os dos slides 5, 6 e 7. Cores: azul-escuro = evento, branco = pessoa, verde = IA, agente ou robô, amarelo = decisão.
+
+### Fluxograma 1 · Do relato à OS no Auto.Sky (protótipo funcionando)
+
+```mermaid
+flowchart LR
+  E0([1 · Defeito na viagem]) --> G1[2 · Motorista relata no app: voz, texto e foto]
+  G1 --> T[3 · Áudio vira texto no próprio servidor]
+  T --> IA[4 · IA mecânico chefe confere e analisa]
+  IA --> D{Falta informação para a OS?}
+  D -- Sim --> R[5 · Motorista responde por voz ou texto]
+  R --> IA
+  D -- Não --> RES[6 · Resumo pronto para a OS no painel]
+  RES --> AP[7 · Oficina revisa e aprova no painel]
+  AP --> ROB[8 · Robô lança a OS no Auto.Sky]
+  ROB --> FIM([9 · OS aberta, com número e horário])
+
+  classDef ev fill:#14213D,color:#F6F5F0,stroke:#14213D
+  classDef ia fill:#DCEFEA,stroke:#1F7A6B,color:#14213D
+  classDef dec fill:#F3DFAE,stroke:#9A6A0E,color:#14213D
+  classDef pes fill:#FBFBF8,stroke:#14213D,color:#14213D
+  class E0,FIM ev
+  class T,IA,RES,ROB ia
+  class D dec
+  class G1,R,AP pes
+```
+
+As perguntas voltam para a IA até a OS ficar completa, em no máximo 5 rodadas. Só o texto vai para a IA. Nome, matrícula, áudio e foto não saem da empresa.
+
+### Fluxograma 2 · Da OS ao carro liberado, sem papel
+
+```mermaid
+flowchart LR
+  H2[1 · Mecânico diagnostica e confirma a peça] --> R1[2 · Requisição digital já vinculada à OS]
+  R1 --> D2{Tem a peça no estoque?}
+  D2 -- Sim --> H3[3 · Reparo]
+  D2 -- Não --> X1[Compra urgente: agente e comprador]
+  X1 --> H3
+  H3 --> H4[4 · Chefe aprova o fechamento com assinatura digital]
+  H4 --> H10[5 · Auxiliar fecha a OS no Auto.Sky]
+  H10 --> L1[6 · Aprender: dados voltam para as previsões]
+  L1 --> E2([Carro liberado])
+
+  classDef ev fill:#14213D,color:#F6F5F0,stroke:#14213D
+  classDef ia fill:#DCEFEA,stroke:#1F7A6B,color:#14213D
+  classDef dec fill:#F3DFAE,stroke:#9A6A0E,color:#14213D
+  classDef pes fill:#FBFBF8,stroke:#14213D,color:#14213D
+  class E2 ev
+  class R1,X1,L1 ia
+  class D2 dec
+  class H2,H3,H4,H10 pes
+```
+
+A peça já sai vinculada à OS, e isso acaba com o lançamento tardio.
+
+### Fluxograma 3 · Prever a falha e a peça antes da quebra
+
+```mermaid
+flowchart LR
+  E1([Km rodado ou OS nova]) --> P1[Prever a falha de cada veículo]
+  P1 --> D1{Risco alto?}
+  D1 -- Sim --> A2[Agente propõe preventiva, data e peças]
+  A2 --> H1[Chefe aprova: carro sai de operação]
+  D1 -- Não --> M[Segue monitorando]
+  P1 --> P2[Prever a demanda de peças]
+  P2 --> A3[Agente sugere a reposição]
+  A3 --> D4{Baixo valor e uso frequente?}
+  D4 -- Sim --> PA[Pedido automático]
+  D4 -- Não --> H5[Comprador aprova]
+
+  classDef ev fill:#14213D,color:#F6F5F0,stroke:#14213D
+  classDef ia fill:#DCEFEA,stroke:#1F7A6B,color:#14213D
+  classDef dec fill:#F3DFAE,stroke:#9A6A0E,color:#14213D
+  classDef pes fill:#FBFBF8,stroke:#14213D,color:#14213D
+  class E1 ev
+  class P1,A2,P2,A3,PA ia
+  class D1,D4 dec
+  class H1,M,H5 pes
+```
+
+Nenhum carro sai de operação e nenhuma compra fora dos limites é feita sem aprovação. Na fase 2, a previsão roda "em sombra": é comparada com a realidade sem acionar ninguém.
