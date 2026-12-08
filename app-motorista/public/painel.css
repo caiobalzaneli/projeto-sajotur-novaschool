@@ -54,3 +54,23 @@
 .analise .conversa .sem-resposta { color: var(--suave); font-weight: 400; font-style: italic; }
 .analise .botoes-ia { display: flex; gap: 12px; flex-wrap: wrap; }
 .analise details summary { margin-bottom: 4px; }
+
+/* OS no Auto.Sky (robô) */
+.lancar-os { border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; margin: 8px 0; font-size: .9rem; }
+.lancar-os h3 { font-size: .75rem; text-transform: uppercase; letter-spacing: .03em; color: var(--marca); margin: 0 0 6px; }
+.lancar-os p { margin: 0 0 6px; }
+.lancar-os summary { cursor: pointer; font-weight: 600; color: var(--marca); }
+.lancar-os label { font-size: .8rem; margin: 8px 0 0; }
+.lancar-os textarea, .lancar-os select, .lancar-os input { padding: 8px !important; font-size: .9rem !important; }
+.lancar-os .botao { margin-top: 8px; }
+.lancar-os .dica { font-size: .75rem; color: var(--suave); margin-top: 6px; }
+.lancar-os .ok-os { background: #e5f4e9; color: var(--verde); border-radius: 8px; padding: 6px 10px; font-weight: 600; }
+.lancar-os .aviso-os { background: #fff4d6; border-radius: 8px; padding: 6px 10px; }
+.lancar-os .alerta-ia { background: #fbeceb; color: var(--vermelho); border-radius: 8px; padding: 6px 10px; font-weight: 600; }
+.lancar-os .situacao-ia { color: var(--suave); font-style: italic; }
+.lancar-os .prints-os { display: flex; gap: 8px; flex-wrap: wrap; font-size: .8rem; margin-bottom: 6px; }
+.lancar-os .confirmar-os { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.lancar-os .confirmar-os input { flex: 0 0 130px; }
+.lancar-os .confirmar-os .botao { margin: 0; flex: 1 1 160px; width: auto; min-height: 44px; }
+.lancar-os .prints-os a { color: var(--marca); }
+.lancar-os .link { margin-top: 6px; }

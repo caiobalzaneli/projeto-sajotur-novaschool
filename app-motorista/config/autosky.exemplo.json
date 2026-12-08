@@ -1,0 +1,33 @@
+{
+  "_leia": "Copie este arquivo para config/autosky.json (fica fora do GitHub) e troque os valores. Veja a seção do Auto.Sky no README.",
+  "endereco": "https://ENDERECO-DO-AUTOSKY/software/html5.html",
+  "garagem": "NOME DA GARAGEM COMO APARECE NA LISTA",
+  "responsavel": "CODIGO DO RESPONSAVEL",
+  "tipo_manutencao": "CORRETIVA",
+  "gravar": false,
+  "areas": [
+    "BORRACHARIA",
+    "ELETRICA",
+    "FUNILARIA",
+    "LIMPEZA",
+    "LUBRIFICACAO",
+    { "nome": "MANUTENÇÃO / SEGURANÇA", "digitar": "MANUTEN" },
+    "MECANICA",
+    { "nome": "MONTAGEM/TORNEARIA", "digitar": "MONTAGEM" }
+  ],
+  "area_por_categoria": {
+    "iluminacao": "ELETRICA",
+    "limpador": "ELETRICA",
+    "eletrica": "ELETRICA",
+    "ar": "ELETRICA",
+    "banco": "FUNILARIA",
+    "porta": "FUNILARIA",
+    "carroceria": "FUNILARIA",
+    "freio": "MECANICA",
+    "direcao": "MECANICA",
+    "suspensao": "MECANICA",
+    "motor": "MECANICA",
+    "pneu": "BORRACHARIA",
+    "outro": "MECANICA"
+  }
+}

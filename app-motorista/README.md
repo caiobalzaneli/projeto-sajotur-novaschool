@@ -13,7 +13,7 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
   - pergunta ao motorista o que falta para a OS completa (qual roda, qual poltrona...), em rodadas, até ter tudo.
 
   O servidor chama o OpenRouter direto, sem o n8n. Um fluxo do n8n continua possível como alternativa: veja [`n8n/README.md`](n8n/README.md).
-- O agente A1 (pré-OS automática no Auto.Sky) fica para uma próxima versão.
+- **Lançamento da OS no Auto.Sky por um robô, depois da aprovação no painel** (acrescentado em 08/12/2026). Como o Auto.Sky não tem API, o robô preenche a OS pelo teclado e confere pelos prints da tela. Veja a seção [Lançamento da OS no Auto.Sky (robô)](#lançamento-da-os-no-autosky-robô).
 
 ## O que o app faz
 
@@ -50,7 +50,7 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
   - todas as perguntas e respostas, com o áudio da resposta transcrito.
 - Etiquetas da análise: "Aguardando motorista", "Pronto para OS", "Relato diferente do tipo" e "Risco alto (IA)".
 - Botão "Analisar de novo".
-- Registro da situação e do **número da OS no Auto.Sky**.
+- Registro da situação e do **número da OS no Auto.Sky**, à mão ou pelo robô: "Revisar e lançar a OS no Auto.Sky", com Área, Reclamação e Observações editáveis, prints de cada etapa e confirmação do número.
 - Indicadores da candidata C:
   - relatos completos;
   - tempo do relato até a OS (mediana);
@@ -90,6 +90,50 @@ O logotipo **não fica no repositório**. Para mostrá-lo no cabeçalho do app e
 - **Limite de perguntas:** até 3 perguntas por rodada, em até 5 rodadas (`ANALISE_MAX_RODADAS`). Na última rodada, a IA não pergunta mais e lista o que ficou faltando.
 - **É uma ajuda, não uma decisão:** o chefe de oficina confere a análise antes de abrir a OS, principalmente em itens de segurança.
 - **Sem IA:** sem a chave, sem crédito ou sem internet, os relatos chegam normalmente. O painel mostra um aviso amarelo, e os relatos sem análise são tentados de novo a cada 2 minutos.
+
+## Lançamento da OS no Auto.Sky (robô)
+O Auto.Sky não tem API: ele é um programa de Windows transmitido para o navegador (Auto.Sky Web Access), e a tela inteira é uma imagem. Por isso o lançamento é feito por um **robô que usa o teclado**, como uma pessoa faria, numa janela do Microsoft Edge aberta no computador do servidor.
+
+**Como funciona:**
+1. No painel, cada relato tem **"Revisar e lançar a OS no Auto.Sky"**. A Área vem sugerida pelo tipo de defeito, ou pelo tipo que a IA identificou. A Reclamação vem do resumo da IA, e as Observações trazem a origem, o km informado, o risco e as respostas do motorista. Tudo pode ser editado antes de aprovar.
+2. Ao aprovar, o robô usa a janela do Auto.Sky que já está logada e na tela **Ordens de Serviço**. Ele aperta **Alt+I** e preenche pelo teclado, na ordem do Tab:
+   - Veículo, com o prefixo, e o Odômetro vem da frota;
+   - Garagem e Responsável, fixos na configuração;
+   - Motorista e Fiscal ficam vazios;
+   - Tipo de Manutenção, fixo, Corretiva;
+   - Área, Reclamação e Observações.
+3. A cada etapa, o robô tira um print da tela, e uma **IA com visão** confere o resultado: se a tela certa abriu, o número da OS, se há alguma mensagem de erro e se os campos ficaram certos. Se algo não estiver certo, ele **para sem gravar** e o painel mostra o motivo e os prints.
+4. **Modo padrão: o robô para antes do Gravar.** Uma pessoa confere a OS na tela do Auto.Sky, aperta Gravar e confirma no painel o número, que já vem preenchido. Depois de alguns lançamentos conferidos, dá para mudar para `"gravar": true`. Aí o robô aperta Alt+G e registra a OS sozinho.
+5. Com a OS registrada, o relato vira **"OS aberta no Auto.Sky"**, com o número e o horário, para o indicador de tempo do relato até a OS.
+
+O robô **nunca tenta de novo sozinho**, para não abrir uma OS duplicada. Se o servidor for fechado no meio de um lançamento, o painel pede para conferir o Auto.Sky antes de lançar de novo.
+
+**Como ligar:**
+1. Copie `config/autosky.exemplo.json` para `config/autosky.json`. Esse arquivo fica fora do GitHub.
+2. Preencha nele:
+   - `endereco`: o endereço do Auto.Sky Web Access, que termina em `/software/html5.html`;
+   - `garagem`: o nome exatamente como aparece na lista;
+   - `responsavel`: o código do responsável.
+   - Se precisar, ajuste também as `areas` e o `area_por_categoria`. Quando o começo do nome não basta para a lista achar a Área, `"digitar"` diz o que o robô digita.
+3. Rode o `iniciar.bat`. Na primeira vez, ele instala o robô (Playwright), usando o Edge que já vem no Windows.
+4. No painel, clique em **"Abrir Auto.Sky do robô"**, faça o login na janela que abrir, entre em Ordem de Serviço e **deixe essa janela nessa tela**. Não use essa janela para outras coisas enquanto o robô trabalha. O login fica guardado na pasta `autosky-perfil/`, fora do GitHub, e a senha não fica no app.
+
+**Ajustes finos** (opcionais, em `config/autosky.json`):
+
+| Chave | Para que serve | Padrão |
+|---|---|---|
+| `gravar` | `true`: o robô aperta Gravar sozinho | `false` |
+| `tipo_manutencao` | Texto digitado no Tipo de Manutenção | `CORRETIVA` |
+| `zoom` | Escala da janela do robô (0.9 = 90%) | `0.9` |
+| `navegador` | `msedge` ou `chrome` | `msedge` |
+| `espera_abrir_ms`, `espera_gravar_ms`, `espera_tab_ms`, `atraso_tecla_ms` | Esperas, para um Auto.Sky lento | 3000, 4000, 250, 60 |
+| `sequencia` | Ordem dos passos (digitar, Tab, esperar), se a tela do SIGA mudar | ver `autosky-robo.js` |
+
+**Texto digitado:** o robô tira acentos e símbolos, como `ç`, `:` e `/`, porque o teclado do Auto.Sky (ABNT) e o do robô podem não bater. Quebras de linha viram ". ", porque um Enter poderia gravar a OS antes da hora.
+
+**LGPD:** os prints da tela do Auto.Sky vão para a IA de visão (OpenRouter, modelo em `AUTOSKY_MODELO_VISAO`). Eles mostram o carro, a reclamação e o **nome do Responsável**. Inclua isso no parecer do jurídico ou do DPO. Com `AUTOSKY_VISAO=off`, nada vai para a IA, mas aí o robô não confere a tela e sempre para antes do Gravar.
+
+**Autorização:** confirme com a TI e com o fornecedor do Auto.Sky que o uso de um robô é permitido. Se possível, use um usuário próprio para o robô. Vale também perguntar ao fornecedor como o "App de checklist" abre OS no SIGA, porque uma integração oficial seria mais segura que o teclado.
 
 ## Transcrição dos áudios (Whisper local)
 - O `transcrever.py` usa o **faster-whisper**, uma versão leve do Whisper, que é de código aberto e gratuito. O servidor manda os áudios para ele **um de cada vez**.
@@ -156,6 +200,10 @@ Variáveis opcionais:
 | `ANALISE_MAX_RODADAS` | Máximo de rodadas de perguntas ao motorista | `5` |
 | `ANALISE_TEMPO_LIMITE` | Quanto tempo esperar a resposta da IA, em segundos | `300` |
 | `ANALISE` | `off` desliga a análise | ligada se houver chave ou webhook |
+| `AUTOSKY_MODELO_VISAO` | Modelo do OpenRouter que lê os prints do Auto.Sky (precisa aceitar imagens) | `google/gemini-2.5-flash` |
+| `AUTOSKY_VISAO` | `off`: o robô não manda prints para a IA (e sempre para antes do Gravar) | ligada se houver chave |
+| `AUTOSKY` | `off` desliga o robô do Auto.Sky | ligado se houver `config/autosky.json` |
+| `AUTOSKY_CONFIG`, `AUTOSKY_PERFIL` | Outro arquivo de configuração e outra pasta de perfil do navegador do robô | `config/autosky.json`, `autosky-perfil/` |
 
 Testes:
 
@@ -190,7 +238,7 @@ O navegador do celular só libera o **microfone** em conexão segura (https). O 
 - **PIN único do painel,** sem usuário individual nem registro de quem alterou cada relato.
 - **Sem política de retenção** dos áudios. Depende do parecer de LGPD (questão 13).
 - **Sem backup automático:** copie a pasta `data/` regularmente.
-- **Sem integração com o Auto.Sky:** a OS continua sendo aberta manualmente, e o número é registrado no painel. A próxima etapa é o agente A1.
+- **Robô do Auto.Sky pelo teclado:** sem API, o lançamento depende da tela do SIGA não mudar (ordem do Tab, atalhos Alt+I e Alt+G) e de a janela do robô ficar logada e na tela Ordens de Serviço. Uma mudança de versão do SIGA pode exigir ajuste na `sequencia`.
 
 ## Arquivos
 ```
@@ -198,6 +246,8 @@ app-motorista/
 ├── server.js              servidor e API (Node, SQLite embutido)
 ├── transcricao.js         fila de transcrição dos áudios (relato e respostas)
 ├── analise.js             análise do relato pela IA (OpenRouter direto ou webhook do n8n)
+├── autosky.js             fila de lançamento da OS no Auto.Sky (aprovação no painel)
+├── autosky-robo.js        robô que preenche a OS pelo teclado e confere pelos prints
 ├── n8n/                   fluxos do n8n (OpenRouter, OpenAI e Ollama) e instruções
 ├── certificado.js         gera o certificado https da rede local
 ├── ip-celular.js          escolhe o IP que os celulares devem usar

@@ -8,3 +8,5 @@ marca/
 __pycache__/
 config/frota.json
 chave-openrouter.txt
+config/autosky.json
+autosky-perfil/
