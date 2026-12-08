@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { criarTranscricao } = require('./transcricao');
 
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
@@ -55,6 +56,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_relatos_matricula ON relatos (matricula);
   CREATE INDEX IF NOT EXISTS idx_relatos_recebido ON relatos (recebido_em);
 `);
+// Colunas da transcrição (acrescentadas em bancos criados antes dela).
+const colunas = new Set(db.prepare('PRAGMA table_info(relatos)').all().map((c) => c.name));
+if (!colunas.has('transcricao')) db.exec('ALTER TABLE relatos ADD COLUMN transcricao TEXT');
+if (!colunas.has('transcricao_status')) db.exec('ALTER TABLE relatos ADD COLUMN transcricao_status TEXT');
 
 const STATUS = ['novo', 'em_analise', 'os_aberta', 'descartado'];
 
@@ -181,9 +186,18 @@ function sugereSimples(categoria, podeSeguir) {
 }
 
 // Indicador "% de OS completas" (candidata C): hipótese de completude a validar com a oficina.
+// Um áudio conta como relato, a menos que a transcrição mostre que ele está vazio (só ruído ou silêncio).
 function estaCompleto(r) {
-  return r.veiculo && r.categoria && (r.descricao || r.audio) && r.pode_seguir !== null ? 1 : 0;
+  const audioUtil = r.audio && !(r.transcricao_status === 'ok' && !r.transcricao);
+  return r.veiculo && r.categoria && (r.descricao || audioUtil) && r.pode_seguir !== null ? 1 : 0;
 }
+
+function recalcularCompleto(id) {
+  const r = db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
+  if (r) db.prepare('UPDATE relatos SET completo = ? WHERE id = ?').run(estaCompleto(r), id);
+}
+
+const transcricao = criarTranscricao({ db, mediaDir: MEDIA_DIR, recalcularCompleto });
 
 function receberRelato(corpo) {
   const id = String(corpo.id || '');
@@ -235,6 +249,7 @@ function receberRelato(corpo) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'novo', ?, ?, ?)`
   ).run(r.id, r.matricula, r.motorista, r.veiculo, r.km, r.local, r.categoria, r.pode_seguir, r.descricao, r.audio, r.foto,
     r.sugestao_simples, r.completo, criadoEm, agora, agora);
+  if (audio) transcricao.enfileirar(id);
 
   return { id, status: 'novo', sugestao_simples: r.sugestao_simples, repetido: false };
 }
@@ -264,7 +279,7 @@ function mediana(valores) {
 }
 
 function indicadores() {
-  const linhas = db.prepare('SELECT categoria, completo, status, sugestao_simples, criado_em, os_aberta_em FROM relatos').all();
+  const linhas = db.prepare('SELECT categoria, completo, status, sugestao_simples, criado_em, os_aberta_em, transcricao_status FROM relatos').all();
   const tempos = linhas
     .filter((l) => l.os_aberta_em)
     .map((l) => (new Date(l.os_aberta_em) - new Date(l.criado_em)) / 60000)
@@ -279,6 +294,8 @@ function indicadores() {
     sugestaoSimples: linhas.filter((l) => l.sugestao_simples).length,
     medianaMinutosRelatoOS: mediana(tempos),
     porCategoria,
+    transcricao: transcricao.situacao(),
+    transcricoesPendentes: linhas.filter((l) => l.transcricao_status === 'pendente').length,
   };
 }
 
@@ -293,10 +310,10 @@ function exportarCsv() {
   const nomes = Object.fromEntries(categorias.map((c) => [c.id, c.nome]));
   const linhas = db.prepare('SELECT * FROM relatos ORDER BY recebido_em').all();
   const cab = ['id', 'relato_em', 'recebido_em', 'matricula', 'motorista', 'carro', 'km', 'local', 'tipo_defeito', 'pode_seguir',
-    'descricao', 'tem_audio', 'tem_foto', 'sugestao_defeito_simples', 'completo', 'status', 'numero_os', 'os_aberta_em', 'observacao'];
+    'descricao', 'transcricao_audio', 'tem_audio', 'tem_foto', 'sugestao_defeito_simples', 'completo', 'status', 'numero_os', 'os_aberta_em', 'observacao'];
   const corpo = linhas.map((r) => [
     r.id, r.criado_em, r.recebido_em, r.matricula, r.motorista, r.veiculo, r.km, r.local, nomes[r.categoria] || r.categoria,
-    r.pode_seguir === null ? '' : r.pode_seguir ? 'sim' : 'não', r.descricao, r.audio ? 'sim' : 'não', r.foto ? 'sim' : 'não',
+    r.pode_seguir === null ? '' : r.pode_seguir ? 'sim' : 'não', r.descricao, r.transcricao, r.audio ? 'sim' : 'não', r.foto ? 'sim' : 'não',
     r.sugestao_simples ? 'sim' : 'não', r.completo ? 'sim' : 'não', r.status, r.numero_os, r.os_aberta_em, r.observacao,
   ].map(celulaCsv).join(';'));
   return '﻿' + [cab.join(';'), ...corpo].join('\r\n') + '\r\n';
@@ -411,6 +428,8 @@ function iniciar(porta = PORT) {
   const servidor = TLS_CERT && TLS_KEY
     ? https.createServer({ cert: fs.readFileSync(TLS_CERT), key: fs.readFileSync(TLS_KEY) }, tratar)
     : http.createServer(tratar);
+  transcricao.iniciar();
+  servidor.on('close', () => transcricao.parar());
   return new Promise((resolve) => servidor.listen(porta, () => resolve(servidor)));
 }
 

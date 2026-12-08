@@ -8,6 +8,8 @@ const path = require('node:path');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relatos-'));
 process.env.DATA_DIR = dir;
 process.env.PAINEL_PIN = '4321';
+process.env.PYTHON = process.env.PYTHON || 'python3';
+process.env.TRANSCRITOR_SCRIPT = path.join(__dirname, 'transcritor_falso.py');
 const { iniciar } = require('../server');
 
 let servidor;
@@ -113,6 +115,40 @@ test('painel lista, abre OS, mede o tempo e exporta', async () => {
   const csv = await (await fetch(base + '/api/painel/relatos.csv', { headers: { cookie } })).text();
   assert.match(csv, /Lâmpada \/ iluminação/);
   assert.match(csv, /'=88123/); // fórmula neutralizada para o Excel
+});
+
+async function esperarTranscricao(id) {
+  for (let i = 0; i < 50; i++) {
+    const lista = await (await fetch(base + '/api/painel/relatos', { headers: { cookie } })).json();
+    const r = lista.find((x) => x.id === id);
+    if (r && r.transcricao_status !== 'pendente') return r;
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  throw new Error('transcrição não terminou');
+}
+
+test('transcreve o áudio e mostra no painel e no CSV', async () => {
+  const r = await esperarTranscricao(ID);
+  assert.equal(r.transcricao_status, 'ok');
+  assert.equal(r.transcricao, 'Pedal do freio baixo, puxando para a direita.');
+  const ind = await (await fetch(base + '/api/painel/indicadores', { headers: { cookie } })).json();
+  assert.equal(ind.transcricao, 'ativa');
+  const csv = await (await fetch(base + '/api/painel/relatos.csv', { headers: { cookie } })).text();
+  assert.match(csv, /Pedal do freio baixo/);
+});
+
+test('áudio vazio deixa o relato incompleto; falha fica registrada', async () => {
+  const vazio = '3f1c2b9a-7d4e-4a1b-9c2d-0000000000dd';
+  const quebrado = '3f1c2b9a-7d4e-4a1b-9c2d-0000000000ee';
+  const semTexto = { ...relato, descricao: '' };
+  await post('/api/relatos', { ...semTexto, id: vazio, audio: { mime: 'audio/webm', data: Buffer.from('silencio').toString('base64') } });
+  await post('/api/relatos', { ...semTexto, id: quebrado, audio: { mime: 'audio/webm', data: Buffer.from('quebrado').toString('base64') } });
+  const rv = await esperarTranscricao(vazio);
+  assert.equal(rv.transcricao, '');
+  assert.equal(rv.completo, 0);
+  const rq = await esperarTranscricao(quebrado);
+  assert.equal(rq.transcricao_status, 'erro');
+  assert.equal(rq.completo, 1); // o áudio continua lá para ser ouvido
 });
 
 test('não deixa sair da pasta pública', async () => {

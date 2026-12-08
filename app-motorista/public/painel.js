@@ -50,6 +50,14 @@ async function carregarIndicadores() {
     [duracao(i.medianaMinutosRelatoOS), 'tempo do relato até a OS (mediana)'],
     [i.sugestaoSimples, 'sugeridos como defeito simples'],
   ];
+  const aviso = $('#aviso-transcricao');
+  const avisos = {
+    indisponivel: 'Transcrição de áudio indisponível: os áudios ficam guardados e serão transcritos quando ela voltar. Veja a janela do servidor.',
+    desligada: 'Transcrição de áudio desligada (TRANSCRICAO=off).',
+    iniciando: `Transcrição de áudio iniciando. Na primeira vez o modelo é baixado, o que pode levar alguns minutos.${i.transcricoesPendentes ? ` ${i.transcricoesPendentes} áudio(s) na fila.` : ''}`,
+  };
+  aviso.textContent = avisos[i.transcricao] || '';
+  aviso.hidden = !avisos[i.transcricao];
   $('#indicadores').replaceChildren(...cartoes.map(([valor, rotulo]) => {
     const div = Object.assign(document.createElement('div'), { className: 'indicador' });
     div.append(Object.assign(document.createElement('b'), { textContent: valor }), Object.assign(document.createElement('span'), { textContent: rotulo }));
@@ -76,12 +84,23 @@ function montarRelato(r) {
     r.os_aberta_em ? `OS aberta ${dataHora(r.os_aberta_em)}` : null,
   ].filter(Boolean);
   $('.meta', no).textContent = partes.join(' · ');
-  $('.descricao', no).textContent = r.descricao || (r.audio ? '(só áudio)' : '');
+  $('.descricao', no).textContent = r.descricao || '';
 
   if (r.audio) {
     const audio = $('audio', no);
     audio.src = `/midia/${encodeURIComponent(r.audio)}`;
     audio.hidden = false;
+    const t = $('.transcricao', no);
+    const textos = {
+      pendente: ['Transcrevendo o áudio…', 'aguardando'],
+      erro: ['Não foi possível transcrever este áudio. Ouça a gravação.', 'falhou'],
+    };
+    if (r.transcricao_status === 'ok') {
+      t.textContent = r.transcricao || '(áudio sem fala reconhecível)';
+    } else if (textos[r.transcricao_status]) {
+      [t.textContent, t.className] = [textos[r.transcricao_status][0], `transcricao ${textos[r.transcricao_status][1]}`];
+    }
+    t.hidden = !t.textContent;
   }
   if (r.foto) {
     const link = $('.foto', no);
@@ -150,9 +169,9 @@ $('#btn-sair').addEventListener('click', async () => {
 $('#filtro').addEventListener('change', () => atualizar().catch(() => {}));
 $('#btn-atualizar').addEventListener('click', () => atualizar().catch(() => {}));
 
-// Atualiza sozinho a cada minuto, sem atrapalhar quem está editando um relato.
+// Atualiza sozinho a cada 20 segundos (para mostrar as transcrições), sem atrapalhar quem está editando um relato.
 setInterval(() => {
   if (!$('#tela-painel').hidden && !document.activeElement?.closest('.acoes')) atualizar().catch(() => {});
-}, 60000);
+}, 20000);
 
 entrarNoPainel().catch(() => mostrar('tela-login'));

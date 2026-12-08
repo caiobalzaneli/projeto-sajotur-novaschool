@@ -6,7 +6,8 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
 **Escopo desta versão (decidido em 08/12/2026):**
 - Web app instalável (PWA): abre pelo navegador e pode ser fixado na tela inicial, sem loja de aplicativos.
 - Servidor local, com dados num arquivo SQLite na rede da Sajotur.
-- Só captura: **sem IA**. A interpretação do relato e o agente A1 (pré-OS automática no Auto.Sky) ficam para uma próxima versão.
+- Sem IA para interpretar o relato: a interpretação e o agente A1 (pré-OS automática no Auto.Sky) ficam para uma próxima versão.
+- **Transcrição dos áudios com Whisper local** (acrescentada em 08/12/2026): o áudio vira texto no próprio computador do servidor, sem sair da Sajotur.
 
 ## O que o app faz
 
@@ -24,12 +25,23 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
 
 **Oficina** (`/painel`, protegido por PIN)
 - Lista de relatos com áudio, foto e as etiquetas "Segurança", "Não pode seguir", "Incompleto" e "Sugestão: defeito simples".
+- **Transcrição automática** de cada áudio, mostrada abaixo do player. Enquanto o texto não fica pronto, aparece "Transcrevendo o áudio…".
 - Registro da situação e do **número da OS no Auto.Sky**.
 - Indicadores da candidata C:
   - relatos completos;
   - tempo do relato até a OS (mediana);
   - relatos sugeridos como defeito simples.
-- Exportação para Excel (CSV com `;`, pronto para abrir no Excel em português).
+- Exportação para Excel (CSV com `;`, pronto para abrir no Excel em português), incluindo a transcrição.
+
+## Transcrição dos áudios (Whisper local)
+- O `transcrever.py` usa o **faster-whisper**, uma versão leve do Whisper, que é de código aberto e gratuito. O servidor manda os áudios para ele **um de cada vez**.
+- **Nada sai do computador**, exceto o download do modelo de voz na primeira vez (cerca de 500 MB). Depois disso, a transcrição funciona sem internet.
+- **Tempo:** num computador comum, sem placa de vídeo, cada áudio de até 2 minutos leva de alguns segundos a cerca de 1 minuto. O painel se atualiza sozinho a cada 20 segundos.
+- **Se o Python ou o faster-whisper não estiverem instalados,** o servidor funciona normalmente: os áudios ficam guardados e são transcritos na próxima vez em que o servidor iniciar com a transcrição instalada. O painel mostra um aviso amarelo.
+- **Áudio sem fala** (só ruído ou silêncio) e sem texto escrito deixa o relato marcado como **incompleto**.
+- A transcrição é um apoio: **ouça o áudio** quando o texto parecer estranho, principalmente em defeitos de segurança.
+
+Requisitos: **Python 3.10 ou mais novo** e `pip install faster-whisper`. O `iniciar.bat` instala o faster-whisper sozinho.
 
 ### Regras e hipóteses (a validar)
 | Regra | Onde ajustar | Pendência |
@@ -47,8 +59,9 @@ Requisito: **Node.js 22.5 ou mais novo**. Não precisa instalar nenhum pacote.
 O `iniciar.bat` faz tudo sozinho:
 1. Confere se o Node.js está instalado e na versão certa. Se não estiver, abre o site para baixar.
 2. Na primeira vez, pede o PIN do painel e o guarda em `pin-painel.txt`. Para trocar o PIN, apague esse arquivo. Use só números e letras.
-3. Mostra os endereços para os celulares do mesmo Wi-Fi.
-4. Abre o painel no navegador e inicia o servidor. Para desligar, feche a janela.
+3. Procura o Python e, na primeira vez, instala a transcrição (faster-whisper). Sem Python, avisa e segue sem transcrever.
+4. Mostra os endereços para os celulares do mesmo Wi-Fi.
+5. Abre o painel no navegador e inicia o servidor. Para desligar, feche a janela.
 
 Na primeira vez, o Windows pode perguntar se o Node.js pode usar a rede. Permita em **redes privadas** para os celulares conseguirem acessar.
 
@@ -73,6 +86,9 @@ Variáveis opcionais:
 | `DATA_DIR` | Pasta do banco (`relatos.db`) e dos arquivos de áudio e foto | `app-motorista/data` |
 | `PAINEL_PIN` | PIN do painel (sem ele, o painel fica desativado) | — |
 | `TLS_CERT` e `TLS_KEY` | Certificado e chave para servir em https | — |
+| `PYTHON` | Caminho do Python usado na transcrição | `python` no Windows, `python3` nos outros |
+| `WHISPER_MODELO` | Modelo de voz: `base` (mais rápido), `small` ou `medium` (mais preciso e mais lento) | `small` |
+| `TRANSCRICAO` | `off` desliga a transcrição | ligada |
 
 Testes:
 
@@ -96,6 +112,9 @@ Para o piloto, sirva o app em https, com um certificado próprio (`TLS_CERT` e `
 ```
 app-motorista/
 ├── server.js              servidor e API (Node, SQLite embutido)
+├── transcricao.js         fila de transcrição dos áudios
+├── transcrever.py         transcrição local (Whisper, via faster-whisper)
+├── iniciar.bat            inicia tudo no Windows com dois cliques
 ├── config/                tipos de defeito, defeitos simples, carros
 ├── public/
 │   ├── index.html, app.js app do motorista
