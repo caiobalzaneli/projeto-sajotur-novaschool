@@ -1,5 +1,5 @@
 'use strict';
-// Painel da oficina: recebe os relatos, mostra a sugestão de "defeito simples" (D3) e registra a OS aberta no Auto.Sky.
+// Painel da oficina: recebe os relatos, mostra a análise da IA e a sugestão de "defeito simples" (D3) e registra a OS aberta no Auto.Sky.
 
 const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
 
@@ -60,6 +60,9 @@ async function carregarIndicadores() {
     [i.osAbertas, 'viraram OS'],
     [duracao(i.medianaMinutosRelatoOS), 'tempo do relato até a OS (mediana)'],
     [i.sugestaoSimples, 'sugeridos como defeito simples'],
+    [i.prontosParaOS, 'prontos para a OS (conferidos pela IA)'],
+    [i.aguardandoMotorista, 'aguardando resposta do motorista'],
+    [i.divergencias, 'relato diferente do tipo marcado'],
   ];
   const aviso = $('#aviso-transcricao');
   const avisos = {
@@ -69,6 +72,14 @@ async function carregarIndicadores() {
   };
   aviso.textContent = avisos[i.transcricao] || '';
   aviso.hidden = !avisos[i.transcricao];
+  const avisoIA = $('#aviso-analise');
+  const avisosIA = {
+    desligada: 'Análise pela IA desligada: configure o endereço do webhook do n8n no iniciar.bat (ANALISE_WEBHOOK). Os relatos chegam normalmente, sem as perguntas ao motorista.',
+    sem_conexao: 'Não foi possível falar com o n8n (fora do ar ou sem resposta). Os relatos sem análise são tentados de novo a cada 2 minutos.',
+    erro_webhook: 'O n8n respondeu com erro ou num formato inesperado. Veja a execução no n8n e a janela do servidor.',
+  };
+  avisoIA.textContent = avisosIA[i.analise] || '';
+  avisoIA.hidden = !avisosIA[i.analise];
   $('#indicadores').replaceChildren(...cartoes.map(([valor, rotulo]) => {
     const div = Object.assign(document.createElement('div'), { className: 'indicador' });
     div.append(Object.assign(document.createElement('b'), { textContent: valor }), Object.assign(document.createElement('span'), { textContent: rotulo }));
@@ -87,6 +98,10 @@ function montarRelato(r) {
   if (r.pode_seguir === 0) etiquetas.append(etiqueta('Não pode seguir', 'parado'));
   if (r.sugestao_simples) etiquetas.append(etiqueta('Sugestão: defeito simples', 'simples'));
   if (!r.completo) etiquetas.append(etiqueta('Incompleto', 'incompleto'));
+  if (r.analise_status === 'perguntas') etiquetas.append(etiqueta('Aguardando motorista', 'aguardando'));
+  if (r.analise_status === 'completa') etiquetas.append(etiqueta('Pronto para OS', 'pronto'));
+  if (r.analise && !r.analise.coerente) etiquetas.append(etiqueta('Relato diferente do tipo', 'divergente'));
+  if (r.analise?.risco === 'alto' && !cat.critico) etiquetas.append(etiqueta('Risco alto (IA)', 'risco'));
 
   const partes = [
     tiposVeiculo[r.veiculo],
@@ -122,6 +137,8 @@ function montarRelato(r) {
     link.hidden = false;
   }
 
+  montarAnalise($('.analise', no), r);
+
   const form = $('.acoes', no);
   form.status.value = r.status;
   form.numeroOS.value = r.numero_os || '';
@@ -142,6 +159,123 @@ function montarRelato(r) {
     }
   });
   return no;
+}
+
+function elemento(tag, texto, classe) {
+  const el = document.createElement(tag);
+  if (texto !== undefined) el.textContent = texto;
+  if (classe) el.className = classe;
+  return el;
+}
+
+function listaSimples(itens) {
+  const ul = elemento('ul');
+  ul.append(...itens.map((t) => elemento('li', t)));
+  return ul;
+}
+
+const CAMPOS_OS = [
+  ['sistema', 'Sistema'], ['componente', 'Componente'], ['localizacao', 'Localização'], ['sintoma', 'Sintoma'],
+  ['quando_ocorre', 'Quando ocorre'], ['desde_quando', 'Desde quando'], ['luzes_painel', 'Painel'],
+];
+
+// Análise da IA: conferência com o tipo marcado, visão do mecânico, perguntas e respostas e o resumo para a OS.
+function montarAnalise(caixa, r) {
+  const a = r.analise;
+  const partes = [];
+  const situacoes = {
+    pendente: 'IA analisando o relato…',
+    erro: `A análise pela IA falhou${r.analise_erro ? `: ${r.analise_erro}` : ''}.`,
+  };
+  if (situacoes[r.analise_status] && !(r.analise_status === 'pendente' && a)) partes.push(elemento('p', situacoes[r.analise_status], 'situacao-ia'));
+  if (r.analise_status === 'pendente' && a) partes.push(elemento('p', 'IA analisando as respostas do motorista…', 'situacao-ia'));
+
+  if (a) {
+    if (!a.coerente) {
+      const sugerida = categorias[a.categoria_sugerida]?.nome;
+      partes.push(elemento('p', `Relato diferente do tipo marcado${sugerida ? ` (parece ser: ${sugerida})` : ''}. ${a.divergencia}`, 'alerta-ia'));
+    }
+    if (a.alerta_seguranca) partes.push(elemento('p', `⚠️ ${a.alerta_seguranca}`, 'alerta-ia'));
+    if (a.resumo_os) {
+      partes.push(elemento('h3', 'Resumo para a OS'));
+      partes.push(elemento('p', a.resumo_os, 'resumo'));
+    }
+    const conhecidos = CAMPOS_OS.filter(([k]) => a.informacoes_os?.[k]);
+    if (conhecidos.length) {
+      const dl = elemento('dl');
+      for (const [k, rotulo] of conhecidos) dl.append(elemento('dt', rotulo), elemento('dd', a.informacoes_os[k]));
+      partes.push(elemento('h3', 'Informações para a OS'), dl);
+    }
+    if (a.pendencias?.length) partes.push(elemento('h3', 'Ainda falta saber'), listaSimples(a.pendencias));
+
+    const mecanico = elemento('details');
+    mecanico.append(elemento('summary', `Visão do mecânico (IA) · risco ${({ baixo: 'baixo', medio: 'médio', alto: 'alto' })[a.risco] || a.risco}`));
+    if (a.analise_mecanica) mecanico.append(elemento('p', a.analise_mecanica));
+    if (a.causas_provaveis?.length) mecanico.append(elemento('h3', 'Causas prováveis'), listaSimples(a.causas_provaveis));
+    if (a.inspecionar?.length) mecanico.append(elemento('h3', 'Conferir primeiro'), listaSimples(a.inspecionar));
+    partes.push(mecanico);
+  }
+
+  if (r.rodadas?.length) {
+    partes.push(elemento('h3', 'Perguntas ao motorista'));
+    const ol = elemento('ol', undefined, 'conversa');
+    for (const rodada of r.rodadas) {
+      rodada.perguntas.forEach((p, i) => {
+        const li = elemento('li', p.pergunta);
+        const resposta = rodada.respostas?.[i];
+        li.append(rodada.respondido_em
+          ? elemento('span', resposta || '(respondeu só por áudio ou deixou em branco)', `resposta${resposta ? '' : ' sem-resposta'}`)
+          : elemento('span', 'aguardando resposta', 'resposta sem-resposta'));
+        ol.append(li);
+      });
+      if (rodada.audio) {
+        const audio = elemento('audio');
+        audio.controls = true;
+        audio.preload = 'none';
+        audio.src = `/midia/${encodeURIComponent(rodada.audio)}`;
+        const transcrito = rodada.transcricao_status === 'ok'
+          ? rodada.transcricao || '(áudio sem fala reconhecível)'
+          : rodada.transcricao_status === 'pendente' ? 'Transcrevendo a resposta…' : 'Resposta em áudio sem transcrição. Ouça a gravação.';
+        ol.append(elemento('li', 'Resposta em áudio:', 'resposta'), audio, elemento('p', transcrito, 'transcricao'));
+      }
+    }
+    partes.push(ol);
+  }
+
+  if (r.analise_status || a) {
+    const botoes = elemento('div', undefined, 'botoes-ia');
+    if (a?.resumo_os) {
+      const copiar = elemento('button', 'Copiar resumo para a OS', 'link');
+      copiar.type = 'button';
+      copiar.addEventListener('click', async () => {
+        const linhas = [a.resumo_os, ...CAMPOS_OS.filter(([k]) => a.informacoes_os?.[k]).map(([k, rotulo]) => `${rotulo}: ${a.informacoes_os[k]}`)];
+        try {
+          await navigator.clipboard.writeText(linhas.join('\n'));
+          copiar.textContent = 'Copiado!';
+        } catch {
+          copiar.textContent = 'Não foi possível copiar: selecione o texto do resumo';
+        }
+      });
+      botoes.append(copiar);
+    }
+    if (r.analise_status !== 'pendente') {
+      const deNovo = elemento('button', 'Analisar de novo', 'link');
+      deNovo.type = 'button';
+      deNovo.addEventListener('click', async () => {
+        try {
+          await api(`/api/painel/relatos/${r.id}/analisar`, { method: 'POST' });
+          await atualizar();
+        } catch (erro) {
+          alert(erro.message);
+        }
+      });
+      botoes.append(deNovo);
+    }
+    partes.push(botoes);
+  }
+
+  caixa.replaceChildren(...partes);
+  caixa.hidden = partes.length === 0;
 }
 
 async function atualizar() {
@@ -183,9 +317,11 @@ $('#btn-sair').addEventListener('click', async () => {
 $('#filtro').addEventListener('change', () => atualizar().catch(() => {}));
 $('#btn-atualizar').addEventListener('click', () => atualizar().catch(() => {}));
 
-// Atualiza sozinho a cada 20 segundos (para mostrar as transcrições), sem atrapalhar quem está editando um relato.
+// Atualiza sozinho a cada 20 segundos (para mostrar as transcrições e a análise), sem atrapalhar quem está editando um relato.
 setInterval(() => {
-  if (!$('#tela-painel').hidden && !document.activeElement?.closest('.acoes')) atualizar().catch(() => {});
+  const tocando = [...document.querySelectorAll('#relatos audio')].some((a) => !a.paused);
+  const aberto = document.querySelector('#relatos details[open]');
+  if (!$('#tela-painel').hidden && !tocando && !aberto && !document.activeElement?.closest('.acoes')) atualizar().catch(() => {});
 }, 20000);
 
 entrarNoPainel().catch(() => mostrar('tela-login'));

@@ -1,0 +1,84 @@
+{
+  "name": "Relato de defeito - analise da IA (Ollama local)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "relato-defeito",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "7f0a3c1e-1b1a-4c55-9e0e-000000000001",
+      "name": "Relato chegou",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "relato-defeito"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen2.5:7b', stream: false, format: $json.body.esquema, options: { temperature: 0.2, num_ctx: 8192 }, messages: [ { role: 'system', content: $json.body.instrucoes }, { role: 'user', content: $json.body.pedido } ] }) }}",
+        "options": {
+          "timeout": 280000
+        }
+      },
+      "id": "7f0a3c1e-1b1a-4c55-9e0e-000000000002",
+      "name": "Ollama (IA local)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      },
+      "id": "7f0a3c1e-1b1a-4c55-9e0e-000000000003",
+      "name": "Responder ao servidor",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Relato chegou": {
+      "main": [
+        [
+          {
+            "node": "Ollama (IA local)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama (IA local)": {
+      "main": [
+        [
+          {
+            "node": "Responder ao servidor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

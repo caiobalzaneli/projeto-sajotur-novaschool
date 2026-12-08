@@ -8,6 +8,7 @@ const path = require('node:path');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relatos-'));
 process.env.DATA_DIR = dir;
 process.env.PAINEL_PIN = '4321';
+process.env.ANALISE = 'off'; // a análise pela IA tem o próprio teste, com a API simulada
 process.env.PYTHON = process.env.PYTHON || 'python3';
 process.env.TRANSCRITOR_SCRIPT = path.join(__dirname, 'transcritor_falso.py');
 const { iniciar } = require('../server');
