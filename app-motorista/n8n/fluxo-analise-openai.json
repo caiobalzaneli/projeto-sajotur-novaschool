@@ -1,0 +1,86 @@
+{
+  "name": "Relato de defeito - analise da IA (OpenAI)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "relato-defeito",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "8e1b4d2f-2c2b-4d66-8f1f-000000000001",
+      "name": "Relato chegou",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "relato-defeito"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-4o-mini', temperature: 0.2, response_format: { type: 'json_schema', json_schema: { name: 'analise_relato', strict: true, schema: $json.body.esquema } }, messages: [ { role: 'system', content: $json.body.instrucoes }, { role: 'user', content: $json.body.pedido } ] }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "8e1b4d2f-2c2b-4d66-8f1f-000000000002",
+      "name": "OpenAI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      },
+      "id": "8e1b4d2f-2c2b-4d66-8f1f-000000000003",
+      "name": "Responder ao servidor",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Relato chegou": {
+      "main": [
+        [
+          {
+            "node": "OpenAI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI": {
+      "main": [
+        [
+          {
+            "node": "Responder ao servidor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

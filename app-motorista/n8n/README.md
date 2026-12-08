@@ -15,7 +15,30 @@ O que acontece com cada relato:
 
 Sem webhook configurado, ou com o n8n fora do ar, o app funciona como antes, só sem as perguntas. Relatos sem análise são tentados de novo a cada 2 minutos, se forem dos últimos 3 dias e ainda estiverem abertos.
 
-## Fluxo pronto: Ollama (IA local, gratuita)
+## Fluxo pronto: OpenAI (o escolhido)
+
+O arquivo `fluxo-analise-openai.json` é um fluxo de 3 nós: **Webhook → HTTP Request para a OpenAI → Responder ao webhook**. Ele usa a "saída estruturada" da OpenAI, com `response_format: json_schema` e `strict: true`, para a resposta vir sempre no formato que o app espera.
+
+> O fluxo foi montado no formato de exportação do n8n, mas **ainda não foi importado num n8n de verdade**. Se algum nó vier com erro, confira os campos com a tabela "O que o webhook recebe" abaixo.
+
+1. **Crie uma chave da API** em https://platform.openai.com → API keys. A conta precisa de crédito.
+2. **No n8n:** Credentials → New → **OpenAI**, e cole a chave. A chave fica no n8n, não no app nem no GitHub.
+3. **Importe o fluxo:** Workflows → Import from File → `fluxo-analise-openai.json`.
+4. **No nó "OpenAI":**
+   - em Credential, escolha a credencial criada;
+   - no corpo (JSON), troque o modelo `gpt-4o-mini` se quiser outro. Modelos maiores fazem perguntas melhores e custam mais por relato.
+5. **Ative o fluxo** (Active) e copie a **Production URL** do nó "Relato chegou", por exemplo `http://localhost:5678/webhook/relato-defeito`.
+6. **No `iniciar.bat`:** cole o endereço na linha `set "ANALISE_WEBHOOK="` e reinicie o servidor.
+
+**Teste:** mande um relato com o tipo "Freio", sem dizer qual roda. Em segundos, depois da transcrição do áudio, o celular deve mostrar a pergunta, e o painel, a análise.
+
+**Custo:** cada relato gera de 1 a 5 chamadas, uma por rodada, com o texto do relato e as instruções (cerca de 2 a 4 mil tokens por chamada). Confira o preço do modelo escolhido na página de preços da OpenAI e acompanhe o gasto em platform.openai.com → Usage.
+
+**LGPD:** o texto do relato vai para a OpenAI, fora da empresa. Não vão nome, matrícula, áudio nem foto. Mesmo assim, inclua isso no parecer do jurídico ou do DPO (questão 13).
+
+## Alternativa: Ollama (IA local, gratuita)
+
+O arquivo `fluxo-analise-ollama.json` faz o mesmo com uma IA rodando no próprio computador: **Webhook → HTTP Request para o Ollama → Responder ao webhook**. Nada sai da empresa, mas as perguntas tendem a ser piores e mais lentas.
 
 O arquivo `fluxo-analise-ollama.json` é um fluxo de 3 nós: **Webhook → HTTP Request para o Ollama → Responder ao webhook**.
 
@@ -41,7 +64,7 @@ O arquivo `fluxo-analise-ollama.json` é um fluxo de 3 nós: **Webhook → HTTP 
    - valor `Bearer <um-segredo-seu>`.
 3. No `iniciar.bat`, coloque o mesmo segredo, sem o "Bearer", em `set "ANALISE_WEBHOOK_TOKEN="`.
 
-## Usar outra IA no n8n (OpenAI, Gemini, Claude...)
+## Usar outra IA no n8n (Gemini, Claude...)
 Troque o nó do Ollama pelo nó de chat da IA escolhida. Ele deve receber:
 - **sistema:** `{{ $json.body.instrucoes }}`;
 - **usuário:** `{{ $json.body.pedido }}`.
