@@ -120,8 +120,11 @@ async function migrarFilaAntiga() {
 // ---------- Envio ----------
 let sincronizando = null;
 
+// Se já há um envio em andamento (o automático, a cada 30 s), espera ele acabar e envia de novo:
+// assim um relato que entrou na fila no meio do caminho não fica de fora.
 function sincronizar() {
-  if (!sincronizando) sincronizando = enviarFila().finally(() => { sincronizando = null; });
+  if (sincronizando) return sincronizando.then(() => sincronizar());
+  sincronizando = enviarFila().finally(() => { sincronizando = null; });
   return sincronizando;
 }
 
@@ -716,13 +719,22 @@ async function enviarRelatoDaConversa() {
     return acompanharConferencia({ id: item.id, veiculo: d.veiculo, categoria: d.categoria }, { conferirDados: true });
   }
 
-  // Sem sinal, ninguém ouve o áudio agora: o motorista marca o principal aqui mesmo, e vai tudo junto depois.
-  chat.bot('Sem sinal agora. O relato ficou guardado no celular e vai ser enviado sozinho quando tiver internet.');
+  const naFila = (await fila.todos()).find((i) => i.id === item.id);
+  if (naFila?.erro) {
+    // O servidor respondeu e recusou: não é falta de sinal.
+    chat.bot(`A oficina não aceitou o relato: ${naFila.erro}. Ele ficou em Meus relatos.`);
+    return concluirConversa();
+  }
+
+  // Não chegou agora: ninguém ouve o áudio por enquanto. O motorista marca o principal aqui mesmo, e vai tudo junto depois.
+  chat.bot(navigator.onLine
+    ? 'Não consegui falar com a oficina agora. O relato ficou guardado no celular e vai ser enviado sozinho em instantes.'
+    : 'Sem sinal agora. O relato ficou guardado no celular e vai ser enviado sozinho quando tiver internet.');
   const campos = faltando(d);
   if (campos.length) chat.bot('Para a oficina já saber o principal, responda rapidinho:', { ler: false });
   completarDados(campos, async () => {
-    const naFila = (await fila.todos()).find((i) => i.id === item.id);
-    if (naFila) await fila.guardar({ ...naFila, veiculo: d.veiculo || '', categoria: d.categoria || '', podeSeguir: d.podeSeguir });
+    const aindaNaFila = (await fila.todos()).find((i) => i.id === item.id);
+    if (aindaNaFila) await fila.guardar({ ...aindaNaFila, veiculo: d.veiculo || '', categoria: d.categoria || '', podeSeguir: d.podeSeguir });
     else await enviarDados(item.id, { veiculo: d.veiculo, categoria: d.categoria, podeSeguir: d.podeSeguir });
     chat.bot('Pronto, ficou tudo guardado.');
     avisarSePrecisaParar();
