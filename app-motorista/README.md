@@ -19,24 +19,23 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
 
 **Motorista** (`/`)
 - Primeiro acesso: matrícula, nome e aceite do uso dos dados. O texto do aceite é provisório e depende do parecer de LGPD (questão 13).
-- Relato:
-  - carro;
-  - tipo de defeito, com os itens de segurança destacados;
-  - se o ônibus pode seguir viagem;
-  - áudio de até 2 minutos e/ou texto;
-  - foto, que é reduzida no celular;
-  - opcionalmente, km do odômetro e local.
+- **Relato em formato de conversa**, como num aplicativo de mensagens. A "Oficina" pergunta e o motorista responde tocando num botão, escrevendo ou mandando áudio. São só quatro passos:
+  1. o carro (com atalho para o último usado);
+  2. o tipo de defeito, com os itens de segurança em vermelho;
+  3. se o ônibus pode rodar com segurança;
+  4. o que aconteceu, por áudio de até 2 minutos (botão 🎙️) ou por escrito. A foto é opcional, pelo botão 📷.
+
+  Depois, um toque em "✅ Enviar relato". As mensagens do motorista ganham ✓ quando ficam guardadas no celular e ✓✓ quando a oficina recebe.
 - **Funciona sem sinal:** o relato fica guardado no celular e é enviado sozinho quando houver internet, sem duplicar.
 - "Meus relatos": o motorista acompanha o andamento (recebido, em análise, OS aberta).
 - **Perguntas da oficina:**
-  - Logo depois do envio, o app mostra "Conferindo se o relato está completo…".
-  - Se faltar algo, as perguntas aparecem na hora. **Cada pergunta precisa de uma resposta:** em cada uma, o motorista toca em "🎙️ Responder falando", escreve ou toca em "Não sei". O envio só é liberado com todas respondidas. Se faltar alguma, ela fica marcada em vermelho e o celular avisa qual é.
-  - **Perguntas em voz alta:** o celular lê as perguntas assim que elas chegam. O motorista pode ouvir de novo com "🔊 Ouvir as perguntas" ou com o 🔊 de cada pergunta.
+  - Logo depois do envio, a conversa mostra a oficina "digitando…" enquanto a IA confere o relato.
+  - Se faltar algo essencial, chegam no máximo 2 perguntas, uma de cada vez, na própria conversa. O motorista responde por texto, por áudio ou com "Não sei".
+  - **Mensagens em voz alta:** o celular lê as mensagens da oficina assim que chegam. Cada mensagem tem um 🔊 para ouvir de novo, e o 🔊 no topo da conversa liga ou desliga a leitura automática.
     - A leitura usa a voz do próprio celular: não tem custo, e o texto não sai do aparelho.
-    - Dá para desligar a leitura automática na própria tela.
     - A leitura para quando o motorista toca em gravar, para a voz não entrar na gravação.
     - Sem voz em português no celular, os botões de ouvir não aparecem.
-  - Se ele sair da tela, "Meus relatos" ganha um contador vermelho e o botão "Responder perguntas".
+  - Se ele sair da conversa, "Meus relatos" ganha um contador vermelho e o botão "Responder perguntas", que abre a conversa nas perguntas.
 
 **Oficina** (`/painel`, protegido por PIN)
 - Lista de relatos com áudio, foto e as etiquetas "Segurança", "Não pode seguir", "Incompleto" e "Sugestão: defeito simples".
@@ -87,7 +86,7 @@ O logotipo **não fica no repositório**. Para mostrá-lo no cabeçalho do app e
 - **Alternativa com o n8n:** preencha `ANALISE_WEBHOOK` no `iniciar.bat`. Com o webhook preenchido, o servidor usa o n8n no lugar do OpenRouter direto. Veja [`n8n/README.md`](n8n/README.md).
 - **Ordem:** a análise espera a transcrição do áudio terminar. Por isso, a pergunta pode levar um ou dois minutos para chegar ao celular.
 - **O que vai para o OpenRouter:** só texto. Não vão o áudio, a foto, o nome nem a matrícula. O texto do relato sai da empresa, então vale incluir isso no parecer de LGPD (questão 13).
-- **Limite de perguntas:** até 3 perguntas por rodada, em até 5 rodadas (`ANALISE_MAX_RODADAS`). Na última rodada, a IA não pergunta mais e lista o que ficou faltando.
+- **Limite de perguntas:** só o essencial para o diagnóstico, com foco em saber se o ônibus pode rodar: no máximo 2 perguntas, em uma rodada (`ANALISE_MAX_RODADAS`, padrão 2: a segunda análise já não pergunta mais e lista o que ficou faltando). Detalhes que a oficina vê ao olhar o ônibus, como número da poltrona ou qual lâmpada, não são perguntados.
 - **É uma ajuda, não uma decisão:** o chefe de oficina confere a análise antes de abrir a OS, principalmente em itens de segurança.
 - **Sem IA:** sem a chave, sem crédito ou sem internet, os relatos chegam normalmente. O painel mostra um aviso amarelo, e os relatos sem análise são tentados de novo a cada 2 minutos.
 
@@ -202,7 +201,7 @@ Variáveis opcionais:
 | `LLM_BASE_URL` | Endereço da API, compatível com a da OpenAI | `https://openrouter.ai/api/v1` |
 | `ANALISE_WEBHOOK` | Endereço do webhook do n8n. Se preenchido, é usado no lugar do OpenRouter direto | — |
 | `ANALISE_WEBHOOK_TOKEN` | Segredo enviado como `Authorization: Bearer ...` ao webhook | — |
-| `ANALISE_MAX_RODADAS` | Máximo de rodadas de perguntas ao motorista | `5` |
+| `ANALISE_MAX_RODADAS` | Máximo de análises do relato; só a última não faz perguntas | `2` |
 | `ANALISE_TEMPO_LIMITE` | Quanto tempo esperar a resposta da IA, em segundos | `300` |
 | `ANALISE` | `off` desliga a análise | ligada se houver chave ou webhook |
 | `AUTOSKY_MODELO_VISAO` | Modelo do OpenRouter que lê os prints do Auto.Sky (precisa aceitar imagens) | `google/gemini-2.5-flash` |
