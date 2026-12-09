@@ -2,7 +2,7 @@
 
 Apresentação do projeto **Manutenção preditiva e cadeia digital da OS**, com 13 slides. Ela cobre o problema, o processo de hoje, três fluxogramas do processo futuro, o que o protótipo já faz, a governança dos agentes, as fases, as metas, os riscos e os próximos passos.
 
-- **Versão para apresentar:** a apresentação foi feita no Claude, como artefato. Para gerar o PowerPoint ou o PDF, abra a apresentação, clique em Exportar (o ícone de download) e coloque o arquivo nesta pasta, por exemplo `slides/apresentacao.pptx` e `slides/apresentacao.pdf`.
+- **PowerPoint:** [`apresentacao.pptx`](apresentacao.pptx), com os 13 slides em 16:9 e as notas do apresentador em cada um. Cada slide é uma imagem gerada a partir de `fonte/`, então o texto não é editável no PowerPoint: para mudar um slide, edite a fonte e gere o arquivo de novo (ou exporte pelo artefato no Claude).
 - **Fonte dos slides:** em [`fonte/`](fonte/) ficam:
   - `deck.json`, com a ordem e as seções;
   - `deck.css`, com cores, fontes e layout;
