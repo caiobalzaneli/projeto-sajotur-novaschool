@@ -215,3 +215,8 @@ body.modo-chat main { padding: 0; }
   .compositor { padding-left: calc(50% - 310px); padding-right: calc(50% - 310px); }
 }
 .balao .rodape-balao { font-weight: 400; }
+
+/* Orientação da IA: pode ou não seguir viagem */
+.balao.orientacao { font-size: 1.1rem; font-weight: 700; border-left: 6px solid; }
+.balao.orientacao.para { background: #fdecea; border-color: #c62828; color: #8e1b1b; }
+.balao.orientacao.segue { background: #e7f4ea; border-color: #2e7d32; color: #1b5e20; }

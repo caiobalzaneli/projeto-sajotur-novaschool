@@ -102,13 +102,46 @@ async function carregarIndicadores() {
   }));
 }
 
+// Alerta grande: a IA diz se o ônibus pode seguir viagem ou não. Só some quando a OS é aberta ou o relato encerrado.
+function mostrarVeredito(caixa, r) {
+  const a = r.analise;
+  if (!a?.veredito_pode_seguir || ['os_aberta', 'descartado'].includes(r.status)) return;
+  const para = a.veredito_pode_seguir === 'nao';
+  caixa.className = `veredito ${para ? 'para' : 'segue'}`;
+  caixa.replaceChildren(
+    elemento('strong', para ? '🛑 NÃO PODE SEGUIR VIAGEM' : '✅ PODE SEGUIR VIAGEM'),
+    elemento('span', `${a.motivo_veredito || ''} ${r.analise_status === 'perguntas' ? '(avaliação inicial da IA, aguardando o motorista)' : '(avaliação da IA: confira)'}`.trim()),
+  );
+  caixa.hidden = false;
+}
+
+// Faixa no topo: carros que a IA disse que não podem seguir e ainda não têm OS.
+function mostrarParados(lista) {
+  const parados = lista.filter((r) => r.analise?.veredito_pode_seguir === 'nao' && ['novo', 'em_analise'].includes(r.status));
+  const faixa = $('#alerta-parados');
+  faixa.hidden = !parados.length;
+  if (!parados.length) return;
+  const carros = parados.map((r) => r.veiculo || 'sem número');
+  faixa.replaceChildren(
+    elemento('strong', `🛑 ${parados.length === 1 ? '1 carro não pode seguir viagem' : `${parados.length} carros não podem seguir viagem`}`),
+    elemento('span', `Segundo a IA, pelo relato do motorista: ${carros.map((c) => `carro ${c}`).join(', ')}.`),
+  );
+}
+
 function montarRelato(r) {
+  let etiquetaIA = null;
   const no = $('#modelo-relato').content.firstElementChild.cloneNode(true);
   const cat = categorias[r.categoria] || { nome: r.categoria };
-  $('.titulo', no).textContent = `Carro ${r.veiculo} · ${cat.nome}`;
+  $('.titulo', no).textContent = `Carro ${r.veiculo || 'não informado'} · ${r.categoria ? cat.nome : 'defeito não informado'}`;
+  if (r.preenchido_ia?.length) {
+    const nomesCampos = { veiculo: 'carro', categoria: 'tipo de defeito', pode_seguir: '"pode rodar"' };
+    etiquetaIA = etiqueta('Preenchido pela IA', 'aguardando');
+    etiquetaIA.title = `A IA tirou do relato do motorista: ${r.preenchido_ia.map((k) => nomesCampos[k] || k).join(', ')}`;
+  }
   if (tiposVeiculo[r.veiculo]) $('.titulo', no).title = tiposVeiculo[r.veiculo];
 
   const etiquetas = $('.etiquetas', no);
+  if (etiquetaIA) etiquetas.append(etiquetaIA);
   if (cat.critico) etiquetas.append(etiqueta('Segurança', 'critico'));
   if (r.pode_seguir === 0) etiquetas.append(etiqueta('Não pode seguir', 'parado'));
   if (r.sugestao_simples) etiquetas.append(etiqueta('Sugestão: defeito simples', 'simples'));
@@ -117,6 +150,8 @@ function montarRelato(r) {
   if (r.analise_status === 'completa') etiquetas.append(etiqueta('Pronto para OS', 'pronto'));
   if (r.analise && !r.analise.coerente) etiquetas.append(etiqueta('Relato diferente do tipo', 'divergente'));
   if (r.analise?.risco === 'alto' && !cat.critico) etiquetas.append(etiqueta('Risco alto (IA)', 'risco'));
+
+  mostrarVeredito($('.veredito', no), r);
 
   const partes = [
     tiposVeiculo[r.veiculo],
@@ -421,6 +456,8 @@ async function atualizar() {
     carregarIndicadores(),
   ]);
   $('#relatos').replaceChildren(...lista.map(montarRelato));
+  // A faixa do topo olha todos os relatos abertos, não só os do filtro.
+  mostrarParados(filtro ? await api('/api/painel/relatos') : lista);
   // Enquanto o robô trabalha, acompanha mais de perto.
   clearTimeout(atualizar.rapido);
   if (lista.some((r) => ['fila', 'lancando'].includes(r.lancamento?.status))) {

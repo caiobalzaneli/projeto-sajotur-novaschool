@@ -225,6 +225,7 @@ function criarAutosky({
       if (!ligado) throw erro(erroConfig || 'Lançamento no Auto.Sky desligado: falta o arquivo config/autosky.json.', 503);
       const r = db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
       if (!r) throw erro('Relato não encontrado', 404);
+      if (!r.veiculo) throw erro('O relato ainda não tem o número do carro: confirme com o motorista antes de lançar');
       if (['fila', 'lancando'].includes(r.os_lancamento_status)) throw erro('Este relato já está sendo lançado no Auto.Sky', 409);
       if (r.os_lancamento_status === 'lancada' || r.status === 'os_aberta') throw erro(`Este relato já tem OS no Auto.Sky (Nº ${r.numero_os || r.os_lancamento_numero})`, 409);
       if (r.os_lancamento_status === 'conferir' && !corpo.deNovo) throw erro('A OS deste relato está esperando conferência no Auto.Sky. Confirme o número ou, se ela não foi gravada, use "Lançar de novo".', 409);

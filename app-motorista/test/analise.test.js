@@ -23,7 +23,12 @@ let formato = 0; // alterna o jeito de responder, como nós diferentes do n8n fa
 function respostaIA(texto) {
   const respondeu = texto.includes('Perguntas já feitas');
   const final = texto.includes('análise final');
+  const carroDito = texto.match(/(?:carro|ônibus) (\d+)/i);
   const base = {
+    dados_relato: {
+      carro: carroDito ? carroDito[1] : '',
+      pode_seguir: /precisa parar|não dá para rodar/i.test(texto) ? 'nao' : 'nao_disse',
+    },
     coerente: !texto.includes('porta não fecha'),
     divergencia: texto.includes('porta não fecha') ? 'Marcou freio, mas descreveu a porta.' : '',
     categoria_sugerida: texto.includes('porta não fecha') ? 'porta' : 'freio',
@@ -32,6 +37,9 @@ function respostaIA(texto) {
     inspecionar: ['Regulagem do freio', 'Vazamentos no circuito'],
     risco: 'alto',
     alerta_seguranca: 'Freio com pedal baixo: avaliar antes de liberar.',
+    veredito_pode_seguir: texto.includes('liberado') ? 'sim' : 'nao',
+    motivo_veredito: 'Freio com pedal baixo.',
+    mensagem_motorista: texto.includes('sem mensagem') ? '' : 'Não siga viagem. Pare em local seguro.',
     informacoes_os: { sistema: 'Freio', componente: 'Freio de serviço', localizacao: respondeu ? 'Roda dianteira direita' : '',
       sintoma: 'Pedal baixo, puxa para a direita', quando_ocorre: 'Ao frear', desde_quando: '', luzes_painel: '' },
     pendencias: respondeu ? [] : ['Qual roda'],
@@ -253,4 +261,61 @@ test('cada pergunta precisa de resposta, escrita ou falada (com áudio por pergu
   assert.equal(r.rodadas[0].audios[0].transcricao_status, 'ok');
   const csv = await (await fetch(base + '/api/painel/relatos.csv', { headers: { cookie } })).text();
   assert.match(csv, /falou: Pedal do freio baixo/);
+});
+
+test('relato só com o áudio: a IA preenche carro, defeito e "pode rodar", e o motorista completa o que faltou', async () => {
+  const id = '6a1c2b9a-7d4e-4a1b-9c2d-0000000000ee';
+  const r = await post('/api/relatos', {
+    ...relato, id, veiculo: undefined, categoria: undefined, podeSeguir: undefined, audio: undefined,
+    descricao: 'Carro 94 com o pedal do freio baixo, o ônibus precisa parar.',
+  });
+  assert.equal(r.status, 201);
+  const p = await esperar(async () => { const x = await perguntasDe(id); return x.situacao === 'perguntas' && x; }, 'sem perguntas');
+  assert.match(pedidos.at(-1).corpo.pedido, /Carro: não marcado no app/);
+  assert.match(pedidos.at(-1).corpo.pedido, /Tipos: .*freio = /);
+  // Com a lista da frota (config/frota.json), "94" vira o prefixo "094".
+  assert.match(p.dados.veiculo, /^0?94$/);
+  assert.deepEqual({ ...p.dados, veiculo: undefined }, { veiculo: undefined, categoria: 'freio', podeSeguir: false, preenchidoIA: ['veiculo', 'categoria', 'pode_seguir'] });
+
+  let painel = await doPainel(id);
+  assert.equal(painel.veiculo, p.dados.veiculo);
+  assert.deepEqual(painel.preenchido_ia, ['veiculo', 'categoria', 'pode_seguir']);
+  assert.equal(painel.completo, 1);
+
+  // O motorista corrige o carro: deixa de contar como preenchido pela IA.
+  const corrigido = await post(`/api/relatos/${id}/dados`, { matricula: '1020', veiculo: '194' });
+  assert.equal(corrigido.status, 200);
+  assert.deepEqual((await corrigido.json()).dados, { veiculo: '194', categoria: 'freio', podeSeguir: false, preenchidoIA: ['categoria', 'pode_seguir'] });
+  assert.equal((await post(`/api/relatos/${id}/dados`, { matricula: '9999', veiculo: '1' })).status, 404);
+  assert.equal((await post(`/api/relatos/${id}/dados`, { matricula: '1020', categoria: 'inventada' })).status, 400);
+  painel = await doPainel(id);
+  assert.equal(painel.veiculo, '194');
+});
+
+test('relato só com o áudio, sem o carro no que ele disse: fica sem carro até o motorista informar', async () => {
+  const id = '6a1c2b9a-7d4e-4a1b-9c2d-0000000000ff';
+  await post('/api/relatos', { ...relato, id, veiculo: '', categoria: '', podeSeguir: null, audio: undefined, descricao: 'O freio está fazendo barulho.' });
+  const p = await esperar(async () => { const x = await perguntasDe(id); return x.situacao === 'perguntas' && x; }, 'sem perguntas');
+  assert.equal(p.dados.veiculo, null);
+  assert.equal(p.dados.podeSeguir, null);
+  assert.equal((await doPainel(id)).completo, 0);
+  const ok = await (await post(`/api/relatos/${id}/dados`, { matricula: '1020', veiculo: '134', podeSeguir: true })).json();
+  assert.deepEqual(ok.dados, { veiculo: '134', categoria: 'freio', podeSeguir: true, preenchidoIA: ['categoria'] });
+  assert.equal((await doPainel(id)).completo, 1);
+});
+
+test('a IA diz ao motorista se o ônibus pode seguir; se ele disse que precisa parar, nunca libera', async () => {
+  const id = '6a1c2b9a-7d4e-4a1b-9c2d-0000000000a1';
+  await post('/api/relatos', { ...relato, id, audio: undefined, podeSeguir: false, descricao: 'Barulho no freio, liberado? sem mensagem' });
+  const p = await esperar(async () => { const x = await perguntasDe(id); return x.situacao === 'perguntas' && x; }, 'sem perguntas');
+  // A IA falsa disse "sim", mas o motorista disse que precisa parar: fica "não", com a mensagem padrão.
+  assert.deepEqual(p.orientacao, { podeSeguir: false, mensagem: 'Não siga viagem. Pare em local seguro e aguarde a orientação da oficina.', final: false });
+  const painel = await doPainel(id);
+  assert.equal(painel.analise.veredito_pode_seguir, 'nao');
+  assert.equal(painel.analise.motivo_veredito, 'Freio com pedal baixo.');
+
+  const id2 = '6a1c2b9a-7d4e-4a1b-9c2d-0000000000a2';
+  await post('/api/relatos', { ...relato, id: id2, audio: undefined, podeSeguir: true, descricao: 'Lâmpada queimada, liberado' });
+  const p2 = await esperar(async () => { const x = await perguntasDe(id2); return x.situacao === 'perguntas' && x; }, 'sem perguntas');
+  assert.equal(p2.orientacao.podeSeguir, true);
 });

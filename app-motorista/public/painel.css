@@ -74,3 +74,12 @@
 .lancar-os .confirmar-os .botao { margin: 0; flex: 1 1 160px; width: auto; min-height: 44px; }
 .lancar-os .prints-os a { color: var(--marca); }
 .lancar-os .link { margin-top: 6px; }
+
+/* Veredito da IA: pode ou não seguir viagem */
+.alerta-parados { display: flex; flex-direction: column; gap: 4px; background: #b3261e; color: #fff; border-radius: 12px; padding: 16px 20px; margin: 0 0 16px; }
+.alerta-parados strong { font-size: 1.5rem; }
+.veredito { display: flex; flex-direction: column; gap: 4px; border-radius: 10px; padding: 12px 14px; margin: 8px 0; border-left: 8px solid; }
+.veredito strong { font-size: 1.35rem; letter-spacing: .02em; }
+.veredito.para { background: #fbeceb; border-color: var(--vermelho); color: var(--vermelho); }
+.veredito.segue { background: #e5f4e9; border-color: var(--verde); color: var(--verde); }
+.veredito span { color: #333; }

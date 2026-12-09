@@ -75,6 +75,8 @@ if (!colunas.has('analise_status')) db.exec('ALTER TABLE relatos ADD COLUMN anal
 if (!colunas.has('analise_em')) db.exec('ALTER TABLE relatos ADD COLUMN analise_em TEXT');
 if (!colunas.has('analise_erro')) db.exec('ALTER TABLE relatos ADD COLUMN analise_erro TEXT');
 if (!colunas.has('analise_tentativas')) db.exec('ALTER TABLE relatos ADD COLUMN analise_tentativas INTEGER NOT NULL DEFAULT 0');
+// Campos que a IA preencheu a partir do áudio ou do texto do motorista (JSON: veiculo, categoria, pode_seguir).
+if (!colunas.has('preenchido_ia')) db.exec('ALTER TABLE relatos ADD COLUMN preenchido_ia TEXT');
 // Rodadas de perguntas da IA ao motorista e as respostas dele (texto e/ou áudio).
 db.exec(`
   CREATE TABLE IF NOT EXISTS rodadas (
@@ -260,7 +262,54 @@ const transcricao = criarTranscricao({
     if (nova === 'indisponivel' || nova === 'desligada') analise.revisar();
   },
 });
-analise = criarAnalise({ db, categorias, veiculos, transcricao });
+// Acha o carro na frota mesmo sem os zeros à esquerda ("94" -> "094"). Sem lista da frota, aceita o que veio.
+function acharVeiculo(dito) {
+  const t = String(dito || '').trim().toUpperCase().replace(/^CARRO\s*/, '');
+  if (!t) return null;
+  if (!veiculos.length) return t.slice(0, 20);
+  const v = veiculos.find((x) => x.prefixo.toUpperCase() === t)
+    || (/^\d+$/.test(t) ? veiculos.find((x) => /^\d+$/.test(x.prefixo) && Number(x.prefixo) === Number(t)) : undefined);
+  return v ? v.prefixo : null;
+}
+
+// Atualiza carro, tipo de defeito e "pode rodar" e recalcula o que depende deles.
+// `origem` = 'ia' (tirado do relato pela IA) ou 'motorista' (o motorista escolheu ou corrigiu no app).
+function definirDados(id, novos, origem) {
+  const r = db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
+  if (!r) return null;
+  let ia = [];
+  try { ia = JSON.parse(r.preenchido_ia || '[]'); } catch { ia = []; }
+  const campos = {};
+  if (novos.veiculo) campos.veiculo = novos.veiculo;
+  if (novos.categoria && categoriaIds.has(novos.categoria)) campos.categoria = novos.categoria;
+  if (novos.pode_seguir === 0 || novos.pode_seguir === 1) campos.pode_seguir = novos.pode_seguir;
+  if (!Object.keys(campos).length) return r;
+  for (const k of Object.keys(campos)) {
+    ia = ia.filter((x) => x !== k);
+    if (origem === 'ia') ia.push(k);
+  }
+  const atual = { ...r, ...campos };
+  db.prepare(`UPDATE relatos SET veiculo = ?, categoria = ?, pode_seguir = ?, preenchido_ia = ?, sugestao_simples = ?,
+    completo = ?, atualizado_em = ? WHERE id = ?`).run(atual.veiculo, atual.categoria, atual.pode_seguir,
+    ia.length ? JSON.stringify(ia) : null, sugereSimples(atual.categoria, atual.pode_seguir), estaCompleto(atual),
+    new Date().toISOString(), id);
+  return db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
+}
+
+analise = criarAnalise({
+  db, categorias, veiculos, transcricao,
+  // A IA leu o relato: preenche só o que o motorista ainda não informou.
+  aoAnalisar(id, resultado) {
+    const r = db.prepare('SELECT veiculo, categoria, pode_seguir FROM relatos WHERE id = ?').get(id);
+    if (!r) return;
+    const d = resultado.dados_relato || {};
+    definirDados(id, {
+      veiculo: r.veiculo ? null : acharVeiculo(d.carro),
+      categoria: r.categoria ? null : resultado.categoria_sugerida,
+      pode_seguir: r.pode_seguir !== null ? null : d.pode_seguir === 'sim' ? 1 : d.pode_seguir === 'nao' ? 0 : null,
+    }, 'ia');
+  },
+});
 // Lançamento da OS no Auto.Sky pelo robô, depois da aprovação no painel (config/autosky.json, fora do Git).
 const autosky = criarAutosky({
   db,
@@ -278,11 +327,12 @@ function receberRelato(corpo) {
   if (existente) return { ...existente, repetido: true }; // reenvio após falta de sinal
 
   const matricula = texto(corpo.matricula, 20);
-  const veiculo = texto(corpo.veiculo, 20);
-  const categoria = texto(corpo.categoria, 40);
+  const veiculo = texto(corpo.veiculo, 20) || '';
+  const categoria = texto(corpo.categoria, 40) || '';
   if (!matricula) throw Object.assign(new Error('Informe a matrícula'), { status: 400 });
-  if (!veiculo) throw Object.assign(new Error('Informe o carro'), { status: 400 });
-  if (!categoria || !categoriaIds.has(categoria)) throw Object.assign(new Error('Escolha o tipo de defeito'), { status: 400 });
+  // Carro, tipo de defeito e "pode rodar" podem faltar: o motorista conta tudo no áudio, a IA preenche
+  // o que ele disse, e o app pergunta o que faltar (POST /api/relatos/:id/dados).
+  if (categoria && !categoriaIds.has(categoria)) throw Object.assign(new Error('Tipo de defeito inválido'), { status: 400 });
 
   let km = null;
   if (corpo.km !== undefined && corpo.km !== null && corpo.km !== '') {
@@ -344,10 +394,27 @@ function situacaoPerguntas(r) {
   if (aberta) situacao = 'perguntas';
   else if (r.analise_status === 'completa') situacao = 'completa';
   else if (r.analise_status === 'pendente' && analise.situacao() === 'ativa') situacao = 'analisando';
+  let ia = [];
+  try { ia = JSON.parse(r.preenchido_ia || '[]'); } catch { ia = []; }
+  let resultado = null;
+  try { resultado = r.analise ? JSON.parse(r.analise) : null; } catch { resultado = null; }
   return {
     situacao,
+    // Orientação da IA ao motorista: pode seguir viagem ou não. `final` = depois das respostas dele.
+    orientacao: resultado?.veredito_pode_seguir ? {
+      podeSeguir: resultado.veredito_pode_seguir === 'sim',
+      mensagem: resultado.mensagem_motorista || '',
+      final: r.analise_status === 'completa',
+    } : null,
     rodada: aberta ? { numero: aberta.numero, perguntas: JSON.parse(aberta.perguntas).map((p) => p.pergunta) } : null,
     respostaPorAudio: transcricao.vaiTranscrever(),
+    // O que já se sabe do relato (o que a IA tirou do áudio vem em preenchidoIA), para o app perguntar o que falta.
+    dados: {
+      veiculo: r.veiculo || null,
+      categoria: r.categoria || null,
+      podeSeguir: r.pode_seguir === null ? null : r.pode_seguir === 1,
+      preenchidoIA: ia,
+    },
   };
 }
 
@@ -424,7 +491,9 @@ function relatoParaPainel(r) {
     lancado_em: r.os_lancado_em,
     rascunho: autosky.ligado && r.status !== 'os_aberta' && r.status !== 'descartado' ? autosky.rascunho(r) : null,
   };
-  return { ...r, os_lancamento: undefined, os_lancamento_prints: undefined, analise: resultado, rodadas, lancamento };
+  let preenchidoIA = [];
+  try { preenchidoIA = JSON.parse(r.preenchido_ia || '[]'); } catch { preenchidoIA = []; }
+  return { ...r, os_lancamento: undefined, os_lancamento_prints: undefined, preenchido_ia: preenchidoIA, analise: resultado, rodadas, lancamento };
 }
 
 function atualizarRelato(id, corpo) {
@@ -562,8 +631,19 @@ async function rotear(req, res) {
   }
 
   // Perguntas da IA para o motorista completar o relato.
-  const mp = rota.match(/^\/api\/relatos\/([0-9a-f-]{36})\/(perguntas|respostas)$/i);
+  const mp = rota.match(/^\/api\/relatos\/([0-9a-f-]{36})\/(perguntas|respostas|dados)$/i);
   if (mp) {
+    // O motorista confirma, corrige ou completa carro, tipo de defeito e "pode rodar".
+    if (mp[2] === 'dados' && metodo === 'POST') {
+      const corpo = await lerCorpo(req);
+      const r = relatoDoMotorista(mp[1], texto(corpo.matricula, 20));
+      const veiculo = (texto(corpo.veiculo, 20) || '').toUpperCase();
+      const categoria = texto(corpo.categoria, 40);
+      if (categoria && !categoriaIds.has(categoria)) return erro(res, 400, 'Tipo de defeito inválido');
+      const podeSeguir = corpo.podeSeguir === true ? 1 : corpo.podeSeguir === false ? 0 : null;
+      const atual = definirDados(r.id, { veiculo, categoria, pode_seguir: podeSeguir }, 'motorista');
+      return enviarJson(res, 200, situacaoPerguntas(atual));
+    }
     if (mp[2] === 'perguntas' && metodo === 'GET') {
       const r = relatoDoMotorista(mp[1], texto(url.searchParams.get('matricula'), 20));
       return enviarJson(res, 200, situacaoPerguntas(r));
