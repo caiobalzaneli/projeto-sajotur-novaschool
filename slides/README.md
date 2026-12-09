@@ -41,13 +41,13 @@ Os fluxogramas a seguir repetem os dos slides 5, 6 e 7. Cores: azul-escuro = eve
 
 ```mermaid
 flowchart LR
-  E0([1 · Defeito na viagem]) --> G1[2 · Motorista relata no app: voz, texto e foto]
+  E0([1 · Defeito na viagem]) --> G1[2 · Motorista manda um áudio: carro, defeito e se pode rodar]
   G1 --> T[3 · Áudio vira texto no próprio servidor]
-  T --> IA[4 · IA mecânico chefe confere e analisa]
+  T --> IA[4 · IA preenche o relato e diz se o ônibus pode seguir]
   IA --> D{Falta informação para a OS?}
-  D -- Sim --> R[5 · Motorista responde por voz ou texto]
+  D -- Sim --> R[5 · Motorista confirma e responde de 3 a 5 perguntas]
   R --> IA
-  D -- Não --> RES[6 · Resumo pronto para a OS no painel]
+  D -- Não --> RES[6 · Resumo e alerta de carro parado no painel]
   RES --> AP[7 · Oficina revisa e aprova no painel]
   AP --> ROB[8 · Robô lança a OS no Auto.Sky]
   ROB --> FIM([9 · OS aberta, com número e horário])
@@ -62,7 +62,7 @@ flowchart LR
   class G1,R,AP pes
 ```
 
-As perguntas voltam para a IA até a OS ficar completa, em no máximo 5 rodadas. Só o texto vai para a IA. Nome, matrícula, áudio e foto não saem da empresa.
+A IA tira do áudio o carro e o defeito, diz se o ônibus pode seguir e faz de 3 a 5 perguntas sobre o defeito. Só o texto vai para a IA. Nome, matrícula, áudio e foto não saem da empresa.
 
 ### Fluxograma 2 · Da OS ao carro liberado, sem papel
 
