@@ -69,7 +69,7 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
 A lista vem do relatório **"Relação de Veículos Cadastrados"** do Auto.Sky, exportado em CSV. Na pasta `app-motorista`, rode:
 
 ```bash
-node importar-frota.js caminho\do\frota.CSV
+node backend\importar-frota.js caminho\do\frota.CSV
 ```
 
 - O importador guarda **só o prefixo e o tipo** de cada veículo, sem placa, chassi ou Renavam, em `config/frota.json`. Esse arquivo não vai para o GitHub.
@@ -158,7 +158,7 @@ Requisitos: **Python 3.10 ou mais novo** e `pip install faster-whisper`. O `inic
 | Regra | Onde ajustar | Pendência |
 |---|---|---|
 | **Sugestão de defeito simples (D3):** o tipo de defeito está na lista de simples **e** o ônibus pode seguir. Freio, direção, pneu, suspensão e motor nunca entram. É só uma sugestão; o chefe de oficina decide. | `config/defeitos-simples.json` (hoje: lâmpada, limpador, banco) | Questão 16 |
-| **Relato completo:** tem carro, tipo de defeito, áudio ou texto, e a resposta sobre seguir viagem. | `server.js`, função `estaCompleto` | Questão 11 |
+| **Relato completo:** tem carro, tipo de defeito, áudio ou texto, e a resposta sobre seguir viagem. | `backend/server.js`, função `estaCompleto` | Questão 11 |
 | **Tipos de defeito** | `config/categorias.json` | Validar com a oficina |
 | **Lista da frota** (sugestões e conferência do campo "Carro") | `config/frota.json`, gerado pelo `importar-frota.js` e fora do Git. Sem ele, vale `config/veiculos.json` | Atualizar sempre que entrar ou sair carro |
 
@@ -215,11 +215,15 @@ Variáveis opcionais:
 | `AUTOSKY_VISAO_URL` | Outro endereço para a leitura da tela (a demonstração usa a do simulador). A chave do OpenRouter não é enviada para esse endereço | — |
 | `AUTOSKY_CONFIG`, `AUTOSKY_PERFIL` | Outro arquivo de configuração e outra pasta de perfil do navegador do robô | `config/autosky.json`, `autosky-perfil/` |
 
-Testes:
+Testes e cobertura (o processo de trabalho está em `CLAUDE.md` na raiz do repositório: sempre com TDD, cobertura mínima de 90%):
 
 ```bash
-npm test
+npm test            # back end, front end no navegador (Chromium pelo Playwright) e lógica do front end
+npm run test:backend  # só o back end, sem navegador
+npm run cobertura   # os mesmos testes medindo a cobertura; falha abaixo de 90% das linhas
 ```
+
+Os testes do front end precisam do Playwright com o Chromium instalado (`npm install --no-save playwright` e `npx playwright install chromium`).
 
 ### Celulares: https na rede da garagem
 O navegador do celular só libera o **microfone** em conexão segura (https). O servidor atende **http e https na mesma porta** (3000):
@@ -244,31 +248,45 @@ O navegador do celular só libera o **microfone** em conexão segura (https). O 
 5. Teste no próprio computador: `https://IP-DO-COMPUTADOR:3000` deve abrir, depois do alerta. Se abrir no computador e não no celular, o problema é a rede ou o firewall.
 
 ## Limites deste protótipo (entram na governança)
-- **Identificação fraca do motorista:** só a matrícula, sem senha. O motorista vê apenas o andamento dos próprios relatos (sem áudio, foto ou texto), mas qualquer pessoa que saiba uma matrícula vê esse andamento.
+- **Identificação do motorista pelo celular:** não há senha. Cada celular gera uma chave aleatória na primeira vez, e o servidor guarda só o hash dela. Só o celular que enviou o relato vê o andamento, responde as perguntas e corrige os dados; saber a matrícula não basta. Se o motorista limpar os dados do navegador ou trocar de celular, perde o acesso aos relatos antigos pelo app (a oficina continua vendo tudo no painel). Relatos gravados antes da chave seguem visíveis pela matrícula.
 - **PIN único do painel,** sem usuário individual nem registro de quem alterou cada relato.
 - **Sem política de retenção** dos áudios. Depende do parecer de LGPD (questão 13).
 - **Sem backup automático:** copie a pasta `data/` regularmente.
 - **Robô do Auto.Sky pelo teclado:** sem API, o lançamento depende da tela do SIGA não mudar (ordem do Tab, atalhos Alt+I e Alt+G) e de a janela do robô ficar logada e na tela Ordens de Serviço. Uma mudança de versão do SIGA pode exigir ajuste na `sequencia`.
 
+## Segurança
+- **Painel:** PIN com sessão em cookie `HttpOnly` e `SameSite=Strict` (com `Secure` no https). Depois de 5 PINs errados seguidos, o endereço fica bloqueado por 15 minutos (`LIMITE_PIN`). Sessões vencidas são apagadas.
+- **Escritas na API:** só do próprio site (cabeçalho `Origin`) e só com corpo JSON. Isso barra formulários de outros sites.
+- **Relatos novos:** no máximo 120 por endereço a cada 15 minutos (`LIMITE_RELATOS`), para ninguém encher o disco. O reenvio do mesmo relato não conta.
+- **Arquivos e mídias:** o caminho é conferido contra a pasta (sem `..`), e endereço mal codificado dá 400.
+- **Cabeçalhos:** `Content-Security-Policy` só com o próprio site, `X-Frame-Options`, `nosniff` e `no-referrer`. Nada de `innerHTML` no front end.
+- **Planilha (CSV):** células que começam com `=`, `+`, `-` ou `@` são neutralizadas.
+
 ## Arquivos
 ```
 app-motorista/
-├── server.js              servidor e API (Node, SQLite embutido)
-├── transcricao.js         fila de transcrição dos áudios (relato e respostas)
-├── analise.js             análise do relato pela IA (OpenRouter direto ou webhook do n8n)
-├── autosky.js             fila de lançamento da OS no Auto.Sky (aprovação no painel)
-├── autosky-robo.js        robô que preenche a OS pelo teclado e confere pelos prints
-├── demo/                  Auto.Sky simulado e iniciar-demo.bat, para demonstrar o robô
-├── n8n/                   fluxos do n8n (OpenRouter, OpenAI e Ollama) e instruções
-├── certificado.js         gera o certificado https da rede local
-├── ip-celular.js          escolhe o IP que os celulares devem usar
-├── transcrever.py         transcrição local (Whisper, via faster-whisper)
-├── iniciar.bat            inicia tudo no Windows com dois cliques
-├── config/                tipos de defeito, defeitos simples, carros
-├── public/
+├── backend/               servidor Node, sem dependências
+│   ├── server.js          rotas HTTP, banco SQLite embutido e regras do relato
+│   ├── seguranca.js       sessões do painel, limite de tentativas, chave do celular, origem
+│   ├── transcricao.js     fila de transcrição dos áudios (relato e respostas)
+│   ├── transcrever.py     transcrição local (Whisper, via faster-whisper)
+│   ├── analise.js         análise do relato pela IA (OpenRouter direto ou webhook do n8n)
+│   ├── autosky.js         fila de lançamento da OS no Auto.Sky (aprovação no painel)
+│   ├── autosky-robo.js    robô que preenche a OS pelo teclado e confere pelos prints
+│   ├── certificado.js     gera o certificado https da rede local
+│   ├── importar-frota.js  importa a lista da frota do Auto.Sky
+│   └── ip-celular.js      escolhe o IP que os celulares devem usar
+├── frontend/              o que o navegador carrega
 │   ├── index.html, app.js app do motorista
 │   ├── painel.html, painel.js, painel.css  painel da oficina
+│   ├── js/util.js         lógica sem tela (testada direto no Node)
 │   ├── sw.js              funcionamento sem sinal
 │   └── manifest.webmanifest, icone*  instalação na tela inicial
-└── test/                  testes automáticos (node --test)
+├── demo/                  Auto.Sky simulado e iniciar-demo.bat, para demonstrar o robô
+├── n8n/                   fluxos do n8n (OpenRouter, OpenAI e Ollama) e instruções
+├── config/                tipos de defeito, defeitos simples, carros
+├── iniciar.bat            inicia tudo no Windows com dois cliques
+└── test/
+    ├── backend/           testes do servidor (node --test)
+    └── frontend/          app e painel no Chromium (com cobertura), service worker e lógica
 ```

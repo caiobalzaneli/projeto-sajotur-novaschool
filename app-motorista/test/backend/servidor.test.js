@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const CHAVE = { 'X-Chave-Motorista': 'c'.repeat(64) }; // chave do aparelho do motorista nos testes
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relatos-'));
 process.env.DATA_DIR = dir;
@@ -11,7 +12,7 @@ process.env.PAINEL_PIN = '4321';
 process.env.ANALISE = 'off'; // a análise pela IA tem o próprio teste, com a API simulada
 process.env.PYTHON = process.env.PYTHON || 'python3';
 process.env.TRANSCRITOR_SCRIPT = path.join(__dirname, 'transcritor_falso.py');
-const { iniciar } = require('../server');
+const { iniciar } = require('../../backend/server');
 
 let servidor;
 let base;
@@ -41,7 +42,7 @@ const relato = {
 };
 
 function post(caminho, corpo, extra = {}) {
-  return fetch(base + caminho, { method: 'POST', headers: { 'Content-Type': 'application/json', ...extra }, body: JSON.stringify(corpo) });
+  return fetch(base + caminho, { method: 'POST', headers: { 'Content-Type': 'application/json', ...CHAVE, ...extra }, body: JSON.stringify(corpo) });
 }
 
 test('serve o app e a configuração', async () => {
@@ -74,10 +75,10 @@ test('recusa relato inválido', async () => {
 });
 
 test('motorista vê só o andamento dos próprios relatos', async () => {
-  const lista = await (await fetch(base + '/api/relatos?matricula=1020')).json();
+  const lista = await (await fetch(base + '/api/relatos?matricula=1020', { headers: CHAVE })).json();
   assert.equal(lista.length, 2);
   assert.equal(lista[0].descricao, undefined);
-  assert.deepEqual(await (await fetch(base + '/api/relatos?matricula=9999')).json(), []);
+  assert.deepEqual(await (await fetch(base + '/api/relatos?matricula=9999', { headers: CHAVE })).json(), []);
 });
 
 test('painel exige PIN', async () => {

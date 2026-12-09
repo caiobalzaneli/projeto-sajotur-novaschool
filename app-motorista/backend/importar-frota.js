@@ -61,7 +61,7 @@ if (require.main === module) {
     console.log('Nenhum veículo encontrado. Confira se o arquivo é a "Relação de Veículos Cadastrados" do Auto.Sky.');
     process.exit(1);
   }
-  const destino = path.join(__dirname, 'config', 'frota.json');
+  const destino = process.env.FROTA_DESTINO || path.join(__dirname, '..', 'config', 'frota.json'); // FROTA_DESTINO: usado nos testes
   fs.writeFileSync(destino, JSON.stringify(veiculos, null, 1) + '\n');
   const porTipo = {};
   for (const v of veiculos) porTipo[v.tipo || '(sem tipo)'] = (porTipo[v.tipo || '(sem tipo)'] || 0) + 1;
@@ -70,4 +70,4 @@ if (require.main === module) {
   console.log('Reinicie o servidor para usar a nova lista.');
 }
 
-module.exports = { lerCsv, extrairVeiculos };
+module.exports = { lerCsv, extrairVeiculos, decodificar };

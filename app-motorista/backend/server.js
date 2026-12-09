@@ -14,15 +14,22 @@ const { criarTranscricao } = require('./transcricao');
 const { criarAnalise } = require('./analise');
 const { criarAutosky } = require('./autosky');
 const { obterCertificado, ipsLocais } = require('./certificado');
+const seguranca = require('./seguranca');
 
+const RAIZ = path.join(__dirname, '..'); // pasta app-motorista: config, data, marca e certificado ficam nela
 const PORT = Number(process.env.PORT || 3000);
-const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(RAIZ, 'data'));
 const MEDIA_DIR = path.join(DATA_DIR, 'midia');
-const PUBLIC_DIR = path.join(__dirname, 'public');
-const CONFIG_DIR = path.join(__dirname, 'config');
-const MARCA_DIR = path.join(__dirname, 'marca'); // logotipo da empresa, fora do Git
+const PUBLIC_DIR = path.join(RAIZ, 'frontend');
+const CONFIG_DIR = path.join(RAIZ, 'config');
+const MARCA_DIR = path.join(RAIZ, 'marca'); // logotipo da empresa, fora do Git
 const PAINEL_PIN = process.env.PAINEL_PIN || '';
 const MAX_BODY = 25 * 1024 * 1024; // áudio de até 2 min + foto reduzida, em base64
+// Limites contra abuso: tentativas erradas de PIN e relatos novos por endereço, por janela de 15 minutos.
+// O de relatos é folgado porque os celulares da garagem podem sair pelo mesmo IP do Wi-Fi.
+const JANELA_LIMITE = 15 * 60 * 1000;
+const limitePin = seguranca.criarLimitador({ limite: Number(process.env.LIMITE_PIN || 5), janela: JANELA_LIMITE });
+const limiteRelatos = seguranca.criarLimitador({ limite: Number(process.env.LIMITE_RELATOS || 120), janela: JANELA_LIMITE });
 
 // ---------- Configuração ----------
 function lerJson(nome) {
@@ -77,6 +84,8 @@ if (!colunas.has('analise_erro')) db.exec('ALTER TABLE relatos ADD COLUMN analis
 if (!colunas.has('analise_tentativas')) db.exec('ALTER TABLE relatos ADD COLUMN analise_tentativas INTEGER NOT NULL DEFAULT 0');
 // Campos que a IA preencheu a partir do áudio ou do texto do motorista (JSON: veiculo, categoria, pode_seguir).
 if (!colunas.has('preenchido_ia')) db.exec('ALTER TABLE relatos ADD COLUMN preenchido_ia TEXT');
+// Hash da chave do aparelho que enviou o relato. Relatos antigos (sem chave) seguem só pela matrícula.
+if (!colunas.has('chave_hash')) db.exec('ALTER TABLE relatos ADD COLUMN chave_hash TEXT');
 // Rodadas de perguntas da IA ao motorista e as respostas dele (texto e/ou áudio).
 db.exec(`
   CREATE TABLE IF NOT EXISTS rodadas (
@@ -175,14 +184,17 @@ function lerCookies(req) {
   const saida = {};
   for (const par of (req.headers.cookie || '').split(';')) {
     const i = par.indexOf('=');
-    if (i > 0) saida[par.slice(0, i).trim()] = decodeURIComponent(par.slice(i + 1).trim());
+    if (i > 0) {
+      const valor = par.slice(i + 1).trim();
+      saida[par.slice(0, i).trim()] = seguranca.decodificar(valor) ?? valor;
+    }
   }
   return saida;
 }
 
 // ---------- Painel: sessão por PIN ----------
-const sessoes = new Map(); // token -> expira em (ms)
 const DURACAO_SESSAO = 12 * 60 * 60 * 1000;
+const sessoes = seguranca.criarSessoes({ duracao: DURACAO_SESSAO });
 
 function pinConfere(pin) {
   if (!PAINEL_PIN || typeof pin !== 'string') return false;
@@ -192,15 +204,16 @@ function pinConfere(pin) {
 }
 
 function sessaoValida(req) {
-  const token = lerCookies(req).painel;
-  if (!token) return false;
-  const expira = sessoes.get(token);
-  if (!expira || expira < Date.now()) {
-    sessoes.delete(token);
-    return false;
-  }
-  return true;
+  return sessoes.valida(lerCookies(req).painel);
 }
+
+// Cookie do painel: com Secure quando a conexão é https (no http local o navegador recusaria).
+function cookiePainel(req, valor, maxAge) {
+  const seguro = req.socket.encrypted ? '; Secure' : '';
+  return `painel=${valor}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${seguro}`;
+}
+
+const falha = (status, mensagem, extra = {}) => Object.assign(new Error(mensagem), { status, ...extra });
 
 // ---------- Regras do relato ----------
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -316,15 +329,21 @@ const autosky = criarAutosky({
   categorias,
   mediaDir: MEDIA_DIR,
   arquivoConfig: path.resolve(CONFIG_DIR, process.env.AUTOSKY_CONFIG || 'autosky.json'),
-  perfilDir: path.resolve(process.env.AUTOSKY_PERFIL || path.join(__dirname, 'autosky-perfil')),
+  perfilDir: path.resolve(process.env.AUTOSKY_PERFIL || path.join(RAIZ, 'autosky-perfil')),
 });
 
-function receberRelato(corpo) {
+function receberRelato(corpo, { chave, ip }) {
   const id = String(corpo.id || '');
   if (!UUID.test(id)) throw Object.assign(new Error('Identificador do relato inválido'), { status: 400 });
 
   const existente = db.prepare('SELECT id, status, sugestao_simples FROM relatos WHERE id = ?').get(id);
   if (existente) return { ...existente, repetido: true }; // reenvio após falta de sinal
+
+  const chaveHash = seguranca.hashChave(chave);
+  if (!chaveHash) throw falha(400, 'Atualize o app: falta a chave deste celular');
+  if (limiteRelatos.bloqueado(ip)) {
+    throw falha(429, 'Muitos relatos seguidos. Espere alguns minutos.', { retryAfter: limiteRelatos.esperaSegundos(ip) });
+  }
 
   const matricula = texto(corpo.matricula, 20);
   const veiculo = texto(corpo.veiculo, 20) || '';
@@ -366,10 +385,11 @@ function receberRelato(corpo) {
 
   db.prepare(
     `INSERT INTO relatos (id, matricula, motorista, veiculo, km, local, categoria, pode_seguir, descricao, audio, foto,
-      sugestao_simples, completo, status, criado_em, recebido_em, atualizado_em)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'novo', ?, ?, ?)`
+      sugestao_simples, completo, status, criado_em, recebido_em, atualizado_em, chave_hash)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'novo', ?, ?, ?, ?)`
   ).run(r.id, r.matricula, r.motorista, r.veiculo, r.km, r.local, r.categoria, r.pode_seguir, r.descricao, r.audio, r.foto,
-    r.sugestao_simples, r.completo, criadoEm, agora, agora);
+    r.sugestao_simples, r.completo, criadoEm, agora, agora, chaveHash);
+  limiteRelatos.registrar(ip);
   if (audio) transcricao.enfileirar(id);
   analise.pedir(id); // espera a transcrição do áudio, se houver
 
@@ -377,9 +397,11 @@ function receberRelato(corpo) {
 }
 
 // ---------- Perguntas da IA ao motorista ----------
-function relatoDoMotorista(id, matricula) {
+// O relato só abre para o celular que o enviou (chave do aparelho) e com a matrícula certa.
+function relatoDoMotorista(id, matricula, chave) {
   const r = db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
-  if (!r || !matricula || r.matricula !== matricula) throw Object.assign(new Error('Relato não encontrado'), { status: 404 });
+  const dono = r && matricula && r.matricula === matricula && (!r.chave_hash || seguranca.chaveConfere(chave, r.chave_hash));
+  if (!dono) throw falha(404, 'Relato não encontrado');
   return r;
 }
 
@@ -602,18 +624,38 @@ function servirArquivo(res, base, relativo, cache) {
 }
 
 // ---------- Rotas ----------
+function decodificarRota(texto) {
+  const t = seguranca.decodificar(texto);
+  if (t === null) throw falha(400, 'Endereço inválido');
+  return t;
+}
+
+const chaveDoPedido = (req) => req.headers['x-chave-motorista'];
+const ipDoPedido = (req) => req.socket.remoteAddress || '';
+
+// Escritas na API: só do próprio site (Origin) e só com corpo JSON. Um formulário de outro site
+// não consegue mandar JSON sem passar pela checagem do navegador (CORS).
+function conferirEscrita(req) {
+  if (req.method === 'GET' || req.method === 'HEAD') return;
+  if (!seguranca.origemConfere(req)) throw falha(403, 'Pedido de outro site recusado');
+  const temCorpo = Number(req.headers['content-length'] || 0) > 0 || req.headers['transfer-encoding'] !== undefined;
+  const json = /^application\/json\b/i.test(String(req.headers['content-type'] || ''));
+  if (temCorpo && !json) throw falha(415, 'Envie o corpo em JSON');
+}
+
 async function rotear(req, res) {
   cabecalhosSeguranca(res);
   const url = new URL(req.url, 'http://localhost');
   const rota = url.pathname;
   const metodo = req.method;
+  if (rota.startsWith('/api/')) conferirEscrita(req);
 
   if (rota === '/api/config' && metodo === 'GET') {
     return enviarJson(res, 200, { categorias, veiculos, defeitosSimples: [...defeitosSimples] });
   }
 
   if (rota === '/api/relatos' && metodo === 'POST') {
-    const resultado = receberRelato(await lerCorpo(req));
+    const resultado = receberRelato(await lerCorpo(req), { chave: chaveDoPedido(req), ip: ipDoPedido(req) });
     return enviarJson(res, resultado.repetido ? 200 : 201, resultado);
   }
 
@@ -621,9 +663,11 @@ async function rotear(req, res) {
   if (rota === '/api/relatos' && metodo === 'GET') {
     const matricula = texto(url.searchParams.get('matricula'), 20);
     if (!matricula) return erro(res, 400, 'Informe a matrícula');
+    // Só os relatos deste celular (mais os antigos, de antes da chave do aparelho).
     const lista = db.prepare(
-      'SELECT id, veiculo, categoria, status, numero_os, criado_em, analise_status FROM relatos WHERE matricula = ? ORDER BY criado_em DESC LIMIT 20'
-    ).all(matricula);
+      `SELECT id, veiculo, categoria, status, numero_os, criado_em, analise_status FROM relatos
+       WHERE matricula = ? AND (chave_hash IS NULL OR chave_hash = ?) ORDER BY criado_em DESC LIMIT 20`
+    ).all(matricula, seguranca.hashChave(chaveDoPedido(req)) || '');
     return enviarJson(res, 200, lista.map(({ analise_status, ...r }) => ({
       ...r,
       perguntasPendentes: analise_status === 'perguntas' && Boolean(rodadaAberta(r.id)),
@@ -636,7 +680,7 @@ async function rotear(req, res) {
     // O motorista confirma, corrige ou completa carro, tipo de defeito e "pode rodar".
     if (mp[2] === 'dados' && metodo === 'POST') {
       const corpo = await lerCorpo(req);
-      const r = relatoDoMotorista(mp[1], texto(corpo.matricula, 20));
+      const r = relatoDoMotorista(mp[1], texto(corpo.matricula, 20), chaveDoPedido(req));
       const veiculo = (texto(corpo.veiculo, 20) || '').toUpperCase();
       const categoria = texto(corpo.categoria, 40);
       if (categoria && !categoriaIds.has(categoria)) return erro(res, 400, 'Tipo de defeito inválido');
@@ -645,12 +689,12 @@ async function rotear(req, res) {
       return enviarJson(res, 200, situacaoPerguntas(atual));
     }
     if (mp[2] === 'perguntas' && metodo === 'GET') {
-      const r = relatoDoMotorista(mp[1], texto(url.searchParams.get('matricula'), 20));
+      const r = relatoDoMotorista(mp[1], texto(url.searchParams.get('matricula'), 20), chaveDoPedido(req));
       return enviarJson(res, 200, situacaoPerguntas(r));
     }
     if (mp[2] === 'respostas' && metodo === 'POST') {
       const corpo = await lerCorpo(req);
-      const r = relatoDoMotorista(mp[1], texto(corpo.matricula, 20));
+      const r = relatoDoMotorista(mp[1], texto(corpo.matricula, 20), chaveDoPedido(req));
       const resultado = receberRespostas(r, corpo);
       return enviarJson(res, resultado.repetido ? 200 : 201, { ...resultado, ...situacaoPerguntas(db.prepare('SELECT * FROM relatos WHERE id = ?').get(r.id)) });
     }
@@ -658,17 +702,23 @@ async function rotear(req, res) {
 
   if (rota === '/api/painel/login' && metodo === 'POST') {
     if (!PAINEL_PIN) return erro(res, 503, 'Painel desativado: defina a variável PAINEL_PIN ao iniciar o servidor');
+    const ip = ipDoPedido(req);
+    if (limitePin.bloqueado(ip)) {
+      throw falha(429, 'Muitas tentativas com PIN errado. Espere alguns minutos.', { retryAfter: limitePin.esperaSegundos(ip) });
+    }
     const { pin } = await lerCorpo(req);
-    if (!pinConfere(pin)) return erro(res, 401, 'PIN incorreto');
-    const token = crypto.randomBytes(32).toString('hex');
-    sessoes.set(token, Date.now() + DURACAO_SESSAO);
-    res.setHeader('Set-Cookie', `painel=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${DURACAO_SESSAO / 1000}`);
+    if (!pinConfere(pin)) {
+      limitePin.registrar(ip);
+      return erro(res, 401, 'PIN incorreto');
+    }
+    limitePin.limpar(ip);
+    res.setHeader('Set-Cookie', cookiePainel(req, sessoes.criar(), DURACAO_SESSAO / 1000));
     return enviarJson(res, 200, { ok: true });
   }
 
   if (rota === '/api/painel/logout' && metodo === 'POST') {
-    sessoes.delete(lerCookies(req).painel);
-    res.setHeader('Set-Cookie', 'painel=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+    sessoes.encerrar(lerCookies(req).painel);
+    res.setHeader('Set-Cookie', cookiePainel(req, '', 0));
     return enviarJson(res, 200, { ok: true });
   }
 
@@ -720,7 +770,7 @@ async function rotear(req, res) {
     }
 
     if (rota.startsWith('/midia/') && metodo === 'GET') {
-      return servirArquivo(res, MEDIA_DIR, decodeURIComponent(rota.slice('/midia/'.length)), 'private, no-store');
+      return servirArquivo(res, MEDIA_DIR, decodificarRota(rota.slice('/midia/'.length)), 'private, no-store');
     }
 
     return erro(res, 404, 'Não encontrado');
@@ -729,8 +779,8 @@ async function rotear(req, res) {
   if (metodo !== 'GET' && metodo !== 'HEAD') return erro(res, 405, 'Método não permitido');
   if (rota === '/') return servirArquivo(res, PUBLIC_DIR, 'index.html', 'no-cache');
   if (rota === '/painel') return servirArquivo(res, PUBLIC_DIR, 'painel.html', 'no-cache');
-  if (rota.startsWith('/marca/')) return servirArquivo(res, MARCA_DIR, decodeURIComponent(rota.slice('/marca/'.length)), 'no-cache');
-  return servirArquivo(res, PUBLIC_DIR, decodeURIComponent(rota.slice(1)), 'no-cache');
+  if (rota.startsWith('/marca/')) return servirArquivo(res, MARCA_DIR, decodificarRota(rota.slice('/marca/'.length)), 'no-cache');
+  return servirArquivo(res, PUBLIC_DIR, decodificarRota(rota.slice(1)), 'no-cache');
 }
 
 let httpsAtivo = false; // ligado quando o certificado carrega
@@ -750,7 +800,9 @@ function tratar(req, res) {
   if (redirecionarParaHttps(req, res)) return;
   rotear(req, res).catch((e) => {
     if (!e.status) console.error(e);
-    if (!res.headersSent) erro(res, e.status || 500, e.status ? e.message : 'Erro interno');
+    if (res.headersSent) return;
+    if (e.retryAfter) res.setHeader('Retry-After', String(e.retryAfter));
+    erro(res, e.status || 500, e.status ? e.message : 'Erro interno');
   });
 }
 
@@ -762,7 +814,7 @@ function carregarCertificado() {
   if (TLS_CERT && TLS_KEY) {
     return { cert: fs.readFileSync(TLS_CERT), key: fs.readFileSync(TLS_KEY), ips: ipsLocais(), proprio: true, novo: false };
   }
-  return { ...obterCertificado(path.join(__dirname, 'certificado')), proprio: false };
+  return { ...obterCertificado(path.join(RAIZ, 'certificado')), proprio: false };
 }
 
 function iniciar(porta = PORT) {

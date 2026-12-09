@@ -1,7 +1,7 @@
 'use strict';
 // Guarda a "casca" do app para abrir sem sinal. Os relatos ficam no IndexedDB (app.js).
-const VERSAO = 'relato-v8';
-const ARQUIVOS = ['/', '/index.html', '/app.js', '/estilo.css', '/manifest.webmanifest', '/icone.svg', '/icone-192.png', '/icone-512.png',
+const VERSAO = 'relato-v9';
+const ARQUIVOS = ['/', '/index.html', '/app.js', '/js/util.js', '/estilo.css', '/manifest.webmanifest', '/icone.svg', '/icone-192.png', '/icone-512.png',
   '/fontes/poppins-latin-400-normal.woff2', '/fontes/poppins-latin-600-normal.woff2', '/fontes/poppins-latin-700-normal.woff2'];
 
 self.addEventListener('install', (e) => {

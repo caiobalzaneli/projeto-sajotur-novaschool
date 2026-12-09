@@ -5,8 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { textoDigitavel, preencherOS, SEQUENCIA_PADRAO } = require('../autosky-robo');
-const { lerConfig } = require('../autosky');
+const { textoDigitavel, preencherOS, SEQUENCIA_PADRAO } = require('../../backend/autosky-robo');
+const { lerConfig } = require('../../backend/autosky');
+const CHAVE = { 'X-Chave-Motorista': 'c'.repeat(64) }; // chave do aparelho do motorista nos testes
 
 // Página falsa: guarda as teclas e o texto digitado, como se fosse o canvas do Auto.Sky.
 function paginaFalsa({ temTela = true } = {}) {
@@ -138,7 +139,7 @@ let servidor;
 let base;
 let cookie;
 before(async () => {
-  servidor = await require('../server').iniciar(0);
+  servidor = await require('../../backend/server').iniciar(0);
   base = `http://localhost:${servidor.address().port}`;
   const login = await fetch(`${base}/api/painel/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: '4321' }) });
   cookie = login.headers.get('set-cookie').split(';')[0];
@@ -149,7 +150,7 @@ after(() => {
 });
 
 const ID = '7a1c2b9a-7d4e-4a1b-9c2d-1234567890ab';
-const post = (caminho, corpo) => fetch(base + caminho, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(corpo || {}) });
+const post = (caminho, corpo) => fetch(base + caminho, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, ...CHAVE }, body: JSON.stringify(corpo || {}) });
 const relatoNoPainel = async () => (await (await fetch(`${base}/api/painel/relatos`, { headers: { Cookie: cookie } })).json()).find((r) => r.id === ID);
 
 test('painel: rascunho, aprovação, erro do robô, confirmação do número', async () => {

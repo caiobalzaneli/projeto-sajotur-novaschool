@@ -5,13 +5,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const CHAVE = { 'X-Chave-Motorista': 'c'.repeat(64) }; // chave do aparelho do motorista nos testes
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relatos-'));
 process.env.DATA_DIR = dir;
 process.env.PAINEL_PIN = '4321';
 process.env.PYTHON = path.join(dir, 'python-que-nao-existe');
 process.env.ANALISE = 'off';
-const { iniciar } = require('../server');
+const { iniciar } = require('../../backend/server');
 
 let servidor;
 let base;
@@ -28,7 +29,7 @@ test('sem Python: recebe o relato e deixa o áudio na fila', async () => {
   const id = '9a1c2b9a-7d4e-4a1b-9c2d-1234567890ab';
   const resp = await fetch(base + '/api/relatos', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...CHAVE },
     body: JSON.stringify({
       id, matricula: '1', veiculo: '103', categoria: 'motor', podeSeguir: false,
       audio: { mime: 'audio/webm', data: Buffer.from('x').toString('base64') },

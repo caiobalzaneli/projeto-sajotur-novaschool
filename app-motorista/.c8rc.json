@@ -1,0 +1,10 @@
+{
+  "all": true,
+  "src": ["."],
+  "include": ["backend/**/*.js", "frontend/**/*.js", "demo/**/*.js"],
+  "exclude": ["test/**", "node_modules/**"],
+  "reporter": ["text", "text-summary"],
+  "report-dir": "coverage",
+  "check-coverage": true,
+  "lines": 90
+}

@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const CHAVE = { 'X-Chave-Motorista': 'c'.repeat(64) }; // chave do aparelho do motorista nos testes
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relatos-or-'));
 process.env.DATA_DIR = dir;
@@ -50,7 +51,7 @@ let base;
 before(async () => {
   await new Promise((ok) => api.listen(0, '127.0.0.1', ok));
   process.env.LLM_BASE_URL = `http://127.0.0.1:${api.address().port}/api/v1/`;
-  servidor = await require('../server').iniciar(0);
+  servidor = await require('../../backend/server').iniciar(0);
   base = `http://localhost:${servidor.address().port}`;
 });
 after(() => {
@@ -59,7 +60,7 @@ after(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const post = (c, corpo) => fetch(base + c, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+const post = (c, corpo) => fetch(base + c, { method: 'POST', headers: { 'Content-Type': 'application/json', ...CHAVE }, body: JSON.stringify(corpo) });
 async function esperar(fn) {
   for (let i = 0; i < 100; i++) {
     const v = await fn();
@@ -76,7 +77,7 @@ test('chama o OpenRouter direto, com saída estruturada, e mostra a pergunta ao 
   const id = '7b1c2b9a-7d4e-4a1b-9c2d-1234567890ab';
   await post('/api/relatos', relato(id, 'Poltrona não reclina'));
   const p = await esperar(async () => {
-    const x = await (await fetch(`${base}/api/relatos/${id}/perguntas?matricula=77`)).json();
+    const x = await (await fetch(`${base}/api/relatos/${id}/perguntas?matricula=77`, { headers: CHAVE })).json();
     return x.situacao === 'perguntas' && x;
   });
   assert.deepEqual(p.rodada.perguntas, ['Qual é o número da poltrona?']);
@@ -111,7 +112,7 @@ test('modelo sem saída estruturada: tenta de novo pedindo o JSON pelas instruç
   const antes = pedidos.length;
   const id = '7b1c2b9a-7d4e-4a1b-9c2d-0000000000bb';
   await post('/api/relatos', relato(id, 'Apoio de braço solto'));
-  await esperar(async () => (await (await fetch(`${base}/api/relatos/${id}/perguntas?matricula=77`)).json()).situacao === 'perguntas');
+  await esperar(async () => (await (await fetch(`${base}/api/relatos/${id}/perguntas?matricula=77`, { headers: CHAVE })).json()).situacao === 'perguntas');
   const [recusado, aceito] = pedidos.slice(antes);
   assert.ok(recusado.corpo.response_format);
   assert.equal(aceito.corpo.response_format, undefined);
