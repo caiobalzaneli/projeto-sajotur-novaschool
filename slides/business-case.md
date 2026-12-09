@@ -1,5 +1,7 @@
 # Business case — Manutenção preditiva e cadeia digital da OS
 
+> **Revisão de 09/12:** o business case foi recalculado sobre o benefício ajustado, descontando as perdas das armadilhas da produtividade. Os números a defender agora estão em [`business-case-roi/`](business-case-roi/): ROI de 169%, payback no mês 19 e VPL de R$ 337 mil, com mitigação.
+
 Versão de 08/12/2026 · Complementa o [plano de governança de IA](plano-governanca-ia.md)
 
 ## Resumo
