@@ -10,9 +10,9 @@ O que acontece com cada relato:
 3. A IA, no papel de mecânico chefe, faz três coisas:
    - confere se o relato bate com o tipo marcado;
    - analisa o defeito;
-   - devolve até 3 perguntas sobre o que falta para a OS, como "Em qual roda?" ou "Qual poltrona?".
+   - devolve no máximo 2 perguntas, só o essencial para o diagnóstico e para saber se o ônibus pode rodar, como "Acende luz vermelha no painel?".
 4. O motorista vê as perguntas no celular e responde por texto ou por áudio.
-5. A resposta volta para o n8n, e a rodada se repete até a IA considerar o relato completo, até o limite de 5 rodadas (`ANALISE_MAX_RODADAS`).
+5. A resposta volta para o n8n, e a rodada se repete até a IA considerar o relato completo, até o limite de 2 análises (`ANALISE_MAX_RODADAS`; a última não pergunta mais).
 6. O painel mostra a conferência, o resumo pronto para a OS, as informações e pendências, a visão do mecânico e todas as perguntas e respostas.
 
 Sem webhook configurado, ou com o n8n fora do ar, o app funciona como antes, só sem as perguntas. Relatos sem análise são tentados de novo a cada 2 minutos, se forem dos últimos 3 dias e ainda estiverem abertos.

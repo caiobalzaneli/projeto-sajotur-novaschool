@@ -2,8 +2,8 @@
 // Análise do relato pela IA, como um mecânico experiente faria:
 // 1. confere se o que o motorista falou/escreveu bate com o tipo de defeito marcado;
 // 2. avalia o defeito (causas prováveis, o que inspecionar, risco);
-// 3. pergunta ao motorista o que falta para abrir a OS completa (qual roda, qual poltrona...),
-//    em rodadas, até ter tudo ou chegar ao limite de rodadas.
+// 3. pergunta ao motorista só o essencial para o diagnóstico, com foco em saber se o ônibus pode rodar
+//    (no máximo 2 perguntas, em uma rodada; na segunda análise não pergunta mais).
 //
 // A IA fica fora deste servidor, chamada de um destes dois jeitos:
 // - direto pela API do OpenRouter (OPENROUTER_API_KEY, modelo em LLM_MODELO), sem precisar do n8n;
@@ -21,15 +21,9 @@ Sua tarefa, a cada análise:
 1. Conferir se o relato bate com o tipo de defeito marcado. Se o motorista marcou um tipo e descreveu outro, aponte a divergência e sugira o tipo certo. Se ele marcou "Outro", sugira o tipo mais adequado da lista.
 2. Analisar o defeito como mecânico: sistema e componente provável, causas prováveis e o que a oficina deve inspecionar primeiro.
 3. Avaliar o risco. Se o relato indica perigo (por exemplo, freio falhando, direção travando, pneu com bolha, vazamento de combustível, fumaça, superaquecimento, luz vermelha no painel) e o motorista disse que o ônibus pode seguir, dê um alerta de segurança claro para a oficina.
-4. Ver o que falta para a oficina abrir uma ordem de serviço (OS) completa e conseguir consertar sem precisar ligar para o motorista. Em geral, a OS precisa de:
-   - o componente e a localização exata: eixo (dianteiro, traseiro, terceiro eixo), lado (motorista ou porta/passageiro), qual roda; número da poltrona; qual porta (dianteira, do meio, traseira); qual farol ou lâmpada (salão, painel, farol esquerdo...); qual janela; qual bagageiro;
-   - o sintoma: o que acontece (barulho, vibração, puxa para um lado, pedal baixo ou duro, não liga, não fecha, pinga, cheiro, fumaça...);
-   - quando acontece: ao frear, em curva, em velocidade, em subida, com o motor frio ou quente, ao dar partida, o tempo todo ou às vezes;
-   - desde quando e se está piorando;
-   - luzes ou alarmes no painel e mensagens no computador de bordo;
-   - para poltrona, porta, ar e acabamento: o que está quebrado ou solto (encosto, reclinação, cinto, apoio de braço, braço da porta, vidro...).
-   Só pergunte o que for útil para este defeito. Não pergunte o que o motorista já disse, nem o que a oficina descobre sozinha ao olhar o ônibus.
-5. Fazer as perguntas ao motorista que faltam, no máximo 3 por rodada, as mais importantes primeiro.
+4. Ver se falta alguma informação ESSENCIAL para o diagnóstico, com foco em saber se o ônibus pode rodar com segurança ou precisa parar. Exemplos do que é essencial: o sintoma está piorando? Acende luz vermelha ou alarme no painel? O freio ou a direção respondem normalmente? Há fumaça, cheiro de queimado ou vazamento? Qual roda ou eixo, quando o defeito é de pneu, freio ou suspensão.
+   Não pergunte detalhes que a oficina descobre sozinha ao olhar o ônibus (número da poltrona, qual lâmpada, qual janela, desde quando), nem o que o motorista já disse. Defeito de conforto ou acabamento que não afeta a segurança normalmente não precisa de pergunta.
+5. Se faltar algo essencial, faça no máximo 2 perguntas, a mais importante primeiro. Na dúvida, não pergunte: o relato deve ser rápido para o motorista.
 
 Regras para as perguntas (o motorista lê no celular, com o ônibus parado):
 - Português simples, frases curtas, uma coisa por pergunta, sem termos técnicos difíceis. Trate o motorista por "você".
@@ -71,7 +65,7 @@ function esquema(categoriaIds) {
       pendencias: { ...lista, description: 'Informações que ainda faltam para a OS completa.' },
       perguntas: {
         type: 'array',
-        description: 'Perguntas para o motorista nesta rodada (no máximo 3). Lista vazia se não precisar de mais nada.',
+        description: 'Perguntas para o motorista nesta rodada (no máximo 2, só o essencial). Lista vazia se não precisar de mais nada.',
         items: {
           type: 'object',
           additionalProperties: false,
@@ -122,7 +116,7 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
   const desligada = (process.env.ANALISE || '').toLowerCase() === 'off' || !via;
   const token = (process.env.ANALISE_WEBHOOK_TOKEN || '').trim();
   const tempoLimite = Math.max(10, Number(process.env.ANALISE_TEMPO_LIMITE) || 300) * 1000;
-  const maxRodadas = Math.max(1, Number(process.env.ANALISE_MAX_RODADAS) || 5);
+  const maxRodadas = Math.max(1, Number(process.env.ANALISE_MAX_RODADAS) || 2);
   const nomes = Object.fromEntries(categorias.map((c) => [c.id, c]));
   const tipos = Object.fromEntries(veiculos.map((v) => [v.prefixo, v.tipo]));
   const formato = esquema(categorias.map((c) => c.id));
@@ -283,7 +277,7 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
     const perguntas = ultimaRodada ? [] : (Array.isArray(a.perguntas) ? a.perguntas : [])
       .map((p) => ({ pergunta: t(p?.pergunta, 300), motivo: t(p?.motivo, 300) }))
       .filter((p) => p.pergunta)
-      .slice(0, 3);
+      .slice(0, 2);
     return {
       coerente: a.coerente !== false,
       divergencia: t(a.divergencia, 500),
