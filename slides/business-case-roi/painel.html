@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Painel de ROI da IA</title>
+<meta name="claude:search" content="Painel financeiro interativo de um projeto de IA na manutenção de frota de ônibus. Mostra o ROI em três versões (só o ganho, com as perdas das armadilhas da produtividade e com mitigação), payback, VPL, TIR, perda máxima tolerável e TCO. As premissas são editáveis com controles deslizantes e uma tabela de perdas; um gráfico de saldo acumulado em 36 meses muda ao vivo. Também chamado de simulador de business case.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700;800&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a financial-desk calculator for an executive decision
+   IDEA the investment committee's model sheet: assumptions on the left, the cash curve answering on the right
+   PICTURE cumulative cash balance over 36 months, three ROI versions, payback marked on the chosen one
+   COLOUR oxford blue band, white panels, magenta for the defended result, slate for the gross line
+   TYPE Red Hat Display + Red Hat Text
+   LAYOUT laptop: blue band with finding and five figures, then controls | chart; phone: title, figures, chart, controls */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6fb,#070f26);--panel:light-dark(#ffffff,#0e1a3d);--ink:light-dark(#0b1f4b,#e8ecf7);--soft:light-dark(#55627f,#9aa6c4);--line:light-dark(#d9dfec,#24315a);--band:#0b1f4b;--mag:#e0115f;--blue:light-dark(#2f6bff,#6f98ff);--grey:light-dark(#9aa3b8,#5d6a8c);--pos:light-dark(#0b7a4b,#3fd18f);--neg:light-dark(#c4122f,#ff6b81)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0}
+h1{font-size:clamp(28px,3.6vw,44px);font-weight:800;text-wrap:balance;max-width:24ch}
+h2{font-size:24px;font-weight:700;margin-bottom:6px}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-inline:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--band);color:#fff}
+.top p{color:#c7d2ee;margin:10px 0 0;max-width:70ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:1px;background:#24396f;margin-top:24px;border:1px solid #24396f}
+.kpi{background:var(--band);padding:14px 16px}
+.kpi b{display:block;font:700 clamp(24px,2.6vw,34px)/1.1 "Red Hat Display",sans-serif;white-space:nowrap}
+.kpi span{font-size:13px;color:#aebbe0}
+.kpi.main b{color:#ff5c97}
+.grid{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:20px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+.ctl{margin-bottom:14px}
+.ctl label{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:600}
+.ctl label output{font-weight:500;white-space:nowrap;color:var(--soft)}
+.ctl small{display:block;color:var(--soft);font-size:13px;line-height:1.35}
+input[type=range]{width:100%;height:32px;accent-color:var(--mag)}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
+button{font:600 14px "Red Hat Text",sans-serif;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--mag)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+button[aria-pressed=true]{background:var(--band);color:#fff;border-color:var(--band)}
+.switch{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px;margin:4px 0 16px;min-height:44px}
+.switch input{width:22px;height:22px;accent-color:var(--mag)}
+.fig{position:relative;min-height:380px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px "Red Hat Text",sans-serif;fill:var(--soft);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.leg{display:flex;flex-wrap:wrap;gap:14px;font-size:14px;margin:4px 0 8px}
+.leg i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.sub{color:var(--soft);font-size:14px;margin:0 0 12px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{font-size:13px;color:var(--soft);font-weight:600}
+tr.hl td{font-weight:700}
+tr.hl td:first-child{box-shadow:inset 3px 0 var(--mag)}
+.neg{color:var(--neg)}
+.pos{color:var(--pos)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;margin-top:20px}
+.wf{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 6.5em;gap:6px 10px;align-items:center;font-size:14px}
+.wf .bar{position:relative;height:22px;background:color-mix(in srgb,var(--line) 40%,transparent);border-radius:3px}
+.wf .bar i{position:absolute;top:0;bottom:0;border-radius:3px}
+.wf .v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.wf .tot{font-weight:700}
+td input{width:6.5em;font:16px "Red Hat Text",sans-serif;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);text-align:right}
+.ice{display:grid;gap:4px;font-size:14px}
+.ice .row{display:grid;grid-template-columns:minmax(0,1fr) 5.5em;gap:10px;padding:6px 10px;border-radius:4px}
+.ice .row span:last-child{text-align:right;white-space:nowrap}
+.ice .above{background:color-mix(in srgb,var(--blue) 14%,var(--panel))}
+.ice .below{background:color-mix(in srgb,var(--band) 70%,var(--panel));color:#e8ecf7}
+.water{border-top:2px dashed var(--blue);margin:6px 0;position:relative}
+.water span{position:absolute;right:0;top:-11px;background:var(--panel);padding:0 6px;font-size:13px;color:var(--blue)}
+.rec{background:var(--band);color:#fff}
+.rec p,.rec li{color:#d6def3;max-width:75ch}
+.rec h2{color:#fff}
+.note{font-size:13px;color:var(--soft);margin-top:10px}
+details{margin-top:14px}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+@media(max-width:860px){.grid,.two{grid-template-columns:minmax(0,1fr)}.chartcard{order:-1}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.wf{grid-template-columns:minmax(0,8.5em) minmax(0,1fr) 5.5em;font-size:13px}.fig{min-height:300px}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+<h1 id="achado">Com mitigação, o piloto se paga no mês 19</h1>
+<p id="resumo">Business case sobre o benefício ajustado: ganho bruto menos o valor perdido nas armadilhas da produtividade. Horizonte de 36 meses e desconto de 12% ao ano.</p>
+<div class="kpis" id="kpis"></div>
+</div></header>
+
+<main class="band"><div class="wrap">
+<div class="grid">
+<section class="card" aria-label="Premissas">
+<h2>Premissas</h2>
+<p class="sub">Cenário</p>
+<div class="seg" id="cens"></div>
+<label class="switch"><input type="checkbox" id="mitOn" checked> Mitigação no projeto (R$ 18 mil por ano)</label>
+<div id="ctls"></div>
+<p class="sub" style="margin-top:6px">Simulações rápidas</p>
+<div class="seg" id="sims"></div>
+<button id="reset" type="button">Voltar ao cenário base</button>
+</section>
+
+<section class="card chartcard" aria-label="Saldo acumulado">
+<h2>Saldo de caixa acumulado em 36 meses</h2>
+<div class="leg" id="leg"></div>
+<div class="fig"><svg id="chart" role="img" aria-label="Saldo acumulado por mês nas três versões do ROI"></svg></div>
+<div class="scroll" style="margin-top:14px"><table id="ver"></table></div>
+</section>
+</div>
+
+<div class="two">
+<section class="card">
+<h2>Do benefício bruto ao ajustado</h2>
+<p class="sub">Totais de 36 meses. Perdas por armadilha, sem mitigação, e o que a mitigação recupera.</p>
+<div class="wf" id="wf"></div>
+</section>
+<section class="card">
+<h2>TCO: o que fica abaixo da linha d'água</h2>
+<p class="sub" id="iceSub"></p>
+<div class="ice" id="ice"></div>
+</section>
+</div>
+
+<section class="card" style="margin-top:20px">
+<h2>Valor em risco: as perdas por armadilha</h2>
+<p class="sub">Valores por ano com o benefício cheio. Edite qualquer célula; tudo na página é recalculado.</p>
+<div class="scroll"><table id="perdas"></table></div>
+<p class="note">Líderes de amanhã (o auxiliar de OS como porta de entrada para o planejamento) fica fora do fluxo de caixa e entra nos riscos. Um "pode seguir" errado entra na quebra em rota.</p>
+</section>
+
+<div class="two">
+<section class="card">
+<h2>Três cenários</h2>
+<p class="sub">Com as demais premissas da página.</p>
+<div class="scroll"><table id="cenT"></table></div>
+</section>
+<section class="card">
+<h2>Limites de viabilidade</h2>
+<div class="scroll"><table id="lim"></table></div>
+<p class="note">Perda máxima tolerável: perda anual constante, a partir do início do benefício, que zera o VPL sem as perdas modeladas. Redução mínima: corte no custo de peças por km que zera o VPL da versão escolhida.</p>
+</section>
+</div>
+</div></main>
+
+<section class="band rec"><div class="wrap">
+<h2>Recomendação</h2>
+<p id="recTxt"></p>
+<ul>
+<li>Medir no piloto a taxa de erro que passa pela revisão do chefe, as quebras em rota e a redução real do custo de peças por km.</li>
+<li>Executar as quatro ações de mitigação: revisão mensal dos falsos positivos, simulação semestral sem o sistema, conversa quinzenal entre oficina e motoristas, e o auxiliar como analista de dados com mentor.</li>
+<li>Parar se a redução projetada ficar abaixo do mínimo da tabela de limites ou se as perdas medidas passarem da perda máxima tolerável.</li>
+</ul>
+<p class="note" style="color:#aebbe0">Premissas do business case de 08/12 e do workshop; perdas e mitigação são hipóteses a medir no piloto.</p>
+</div></section>
+
+<script>
+{
+const BASE={red:9.09,km:16.6,cpk:0.33,atraso:0,mult:1,custo:1,taxa:12,mitCusto:18000,mitOn:true};
+const PERDAS0=[
+ {a:'Fronteira irregular',n:'Erros que passam pela revisão (10,8 mil OS × 3% × R$ 250)',fx:81000,pc:0,ini:0,prop:1,ef:50},
+ {a:'Fronteira irregular',n:'Quebra em rota (4 por ano × R$ 5 mil)',fx:20000,pc:0,ini:0,prop:1,ef:50},
+ {a:'Fronteira irregular',n:'Falsos positivos da previsão (% do bruto)',fx:0,pc:10,ini:0,prop:1,ef:50},
+ {a:'(Des)aprendizagem',n:'Paradas do sistema com a oficina no papel',fx:24000,pc:0,ini:9,prop:0,ef:60},
+ {a:'Relações sociais',n:'Exceções (10% das OS × 30 min × R$ 60)',fx:32000,pc:0,ini:3,prop:1,ef:50},
+ {a:'Relações sociais',n:'Defeito não relatado (% do bruto)',fx:0,pc:4,ini:3,prop:1,ef:50},
+ {a:'Motivação',n:'Saída de chefe ou auxiliar e queda de engajamento',fx:30000,pc:0,ini:9,prop:0,ef:50}];
+const IMPL=[['App, painel e robô',45000,1],['Modelos de previsão',21000,1],['Computador da oficina',5000,1],['Parecer LGPD',10000,0],['Revisão do código',5600,0],['Treinamento',5000,0],['Contingência',13740,0]];
+const OPS=[['Hospedagem e IA',6000,1],['Manutenção do app e do robô',17280,0],['Revisão das OS pelo chefe',10800,0],['Comitê do piloto',7200,0]];
+const CENS={cons:{red:3,mult:1.5,nome:'Conservador'},base:{red:9.09,mult:1,nome:'Base'},otim:{red:15,mult:.7,nome:'Otimista'}};
+const CTL=[
+ ['red','Redução no custo de peças',1,20,.01,v=>pct(v),p=>'R$ 0,33 → R$ '+(.33*(1-p.red/100)).toFixed(3).replace('.',',')+' por km'],
+ ['km','Km por ano (milhões)',8,24,.1,v=>v.toFixed(1).replace('.',','),p=>'Gasto com peças: '+mil(p.cpk*p.km*1e6)],
+ ['mult','Multiplicador das perdas',0,3,.05,v=>v.toFixed(2).replace('.',',')+'×',()=>'1× = tabela de valor em risco'],
+ ['atraso','Atraso no início do benefício (meses)',0,12,1,v=>v+(v==1?' mês':' meses'),p=>'Benefício começa no mês '+(10+p.atraso)],
+ ['custo','Multiplicador dos custos do projeto',.5,2,.05,v=>v.toFixed(2).replace('.',',')+'×',p=>'Implantação '+mil(105340*p.custo)+' · operação '+mil(41280*p.custo)+' por ano'],
+ ['taxa','Taxa de desconto (% ao ano)',6,20,.5,v=>v.toString().replace('.',',')+'%',()=>'']];
+let P={...BASE},L=PERDAS0.map(x=>({...x}));
+const $=id=>document.getElementById(id);
+const nf=new Intl.NumberFormat('pt-BR');
+function mil(v){const s=v<0?'−':'';v=Math.abs(v);if(v>=1e6)return s+'R$ '+(v/1e6).toFixed(2).replace('.',',')+' mi';return s+'R$ '+nf.format(Math.round(v/1000))+' mil'}
+function pct(v){return (Math.round(v*10)/10).toString().replace('.',',')+'%'}
+const bruto=p=>p.cpk*p.km*1e6*p.red/100;
+function fluxo(p,v,extra=0,mult){
+ const br=bruto(p),s=10+p.atraso,m0=mult??p.mult,out=[];
+ for(let m=1;m<=36;m++){
+  const r=m<s?0:Math.min(1,(m-s+1)/9);let perda=0;const det=L.map(()=>0);
+  if(v!=='bruto')L.forEach((l,i)=>{if(m>=s+l.ini){let x=(l.fx+l.pc/100*br)/12*(l.prop?r:1)*m0;if(v==='mit')x*=1-l.ef/100;det[i]=x;perda+=x}});
+  if(m>=s)perda+=extra/12;
+  const c=((m<=9?105340/9:0)+41280/12)*p.custo+(v==='mit'&&m>=s?p.mitCusto/12:0);
+  out.push({b:br/12*r,p:perda,c,det});
+ }
+ return out;
+}
+function ind(f,p){
+ const tm=Math.pow(1+p.taxa/100,1/12)-1;let ac=0,pay=null,vpl=0,B=0,Pd=0,C=0;const acs=[],fc=[];
+ f.forEach((x,i)=>{const v=x.b-x.p-x.c;fc.push(v);ac+=v;acs.push(ac);if(pay===null&&ac>=0)pay=i+1;vpl+=v/Math.pow(1+tm,i+1);B+=x.b;Pd+=x.p;C+=x.c});
+ const g=r=>fc.reduce((s,v,i)=>s+v/Math.pow(1+r,i+1),0);let tir=null;
+ if(g(-.2)>0&&g(1)<0){let lo=-.2,hi=1;for(let k=0;k<80;k++){const mid=(lo+hi)/2;g(mid)>0?lo=mid:hi=mid}tir=Math.pow(1+lo,12)-1}
+ return {B,Pd,Ben:B-Pd,C,roi:(B-Pd-C)/C,pay,vpl,tir,acs};
+}
+const calc=(p,v)=>ind(fluxo(p,v),p);
+function busca(f,lo,hi){for(let k=0;k<70;k++){const mid=(lo+hi)/2;f(mid)?lo=mid:hi=mid}return lo}
+const COR={bruto:'var(--grey)',ajust:'var(--blue)',mit:'var(--mag)'};
+const NOME={bruto:'Só o ganho',ajust:'Com as perdas',mit:'Com mitigação'};
+function render(){
+ const vs=['bruto','ajust','mit'],R={};vs.forEach(v=>R[v]=calc(P,v));
+ const ch=P.mitOn?'mit':'ajust',r=R[ch];
+ const maxP=busca(x=>ind(fluxo(P,'bruto',x),P).vpl>0,0,5e6);
+ const minRed=busca(x=>calc({...P,red:x},ch).vpl<0,0,100);
+ $('achado').textContent=r.vpl>0?(P.mitOn?'Com mitigação':'Sem mitigação')+', o projeto se paga no mês '+r.pay+' e deixa VPL de '+mil(r.vpl):'Neste cenário o projeto não se paga em 36 meses: VPL de '+mil(r.vpl);
+ $('resumo').textContent='Benefício bruto de '+mil(bruto(P))+' por ano. Em 36 meses, as perdas'+(P.mitOn?' que restam com a mitigação':'')+' somam '+mil(r.Pd)+' ('+pct(r.Pd/R.bruto.B*100)+' do bruto). Desconto de '+pct(P.taxa)+' ao ano.';
+ $('kpis').innerHTML=[
+  ['main',(r.roi*100>=0?'':'−')+nf.format(Math.abs(Math.round(r.roi*100)))+'%','ROI ajustado'+(P.mitOn?' com mitigação':'')],
+  ['',r.pay?'Mês '+r.pay:'Não se paga','Payback'],
+  ['',mil(r.vpl),'VPL'],
+  ['',r.tir===null?'—':nf.format(Math.round(r.tir*100))+'% a.a.','TIR'],
+  ['',mil(maxP),'Perda máxima tolerável por ano']].map(k=>`<div class="kpi ${k[0]}"><b>${k[1]}</b><span>${k[2]}</span></div>`).join('');
+ $('leg').innerHTML=vs.map(v=>`<span><i style="background:${COR[v]}"></i>${NOME[v]}</span>`).join('');
+ drawData={R,ch};draw();
+ $('ver').innerHTML='<thead><tr><th>Versão do ROI</th><th>Benefício</th><th>Perdas</th><th>TCO</th><th>ROI</th><th>Payback</th><th>VPL</th></tr></thead><tbody>'+vs.map(v=>{const x=R[v];return `<tr class="${v===ch?'hl':''}"><td>${NOME[v]}</td><td>${mil(x.Ben)}</td><td>${v==='bruto'?'—':mil(x.Pd)}</td><td>${mil(x.C)}</td><td class="${x.roi<0?'neg':''}">${Math.round(x.roi*100)}%</td><td>${x.pay?'Mês '+x.pay:'Não'}</td><td class="${x.vpl<0?'neg':''}">${mil(x.vpl)}</td></tr>`}).join('')+'</tbody>';
+ // cascata
+ const fa=fluxo(P,'ajust'),fm=fluxo(P,'mit'),grp={};
+ L.forEach((l,i)=>{grp[l.a]=(grp[l.a]||0)+fa.reduce((s,x)=>s+x.det[i],0)});
+ const B=R.bruto.B,rec=R.ajust.Pd-R.mit.Pd,steps=[['Benefício bruto',0,B,'var(--grey)',1]];let cur=B;
+ Object.entries(grp).forEach(([k,v])=>{steps.push([k,cur-v,cur,'var(--neg)',0,-v]);cur-=v});
+ steps.push(['Ajustado sem mitigação',0,cur,'var(--blue)',1]);
+ if(P.mitOn){steps.push(['Recuperado pela mitigação',cur,cur+rec,'var(--pos)',0,rec]);steps.push(['Ajustado com mitigação',0,cur+rec,'var(--mag)',1])}
+ const hi=Math.max(B,1),lo=Math.min(0,...steps.map(s=>s[1])),sp=hi-lo;
+ $('wf').innerHTML=steps.map(s=>{const a=Math.min(s[1],s[2]),b=Math.max(s[1],s[2]);return `<span class="${s[4]?'tot':''}">${s[0]}</span><div class="bar"><i style="left:${(a-lo)/sp*100}%;width:${Math.max(.5,(b-a)/sp*100)}%;background:${s[3]}"></i></div><span class="v ${s[4]?'tot':''}">${s[4]?mil(s[2]):(s[5]>0?'+':'')+mil(s[5])}</span>`}).join('');
+ // iceberg
+ const s=10+P.atraso,mm=P.mitOn?Math.max(0,37-s):0,it=[...IMPL.map(x=>[x[0],x[1]*P.custo,x[2]]),...OPS.map(x=>[x[0]+' (3 anos)',x[1]*3*P.custo,x[2]])];
+ if(P.mitOn)it.push(['Mitigação ('+mm+' meses)',P.mitCusto/12*mm,0]);
+ const up=it.filter(x=>x[2]),dn=it.filter(x=>!x[2]),su=up.reduce((a,x)=>a+x[1],0),sd=dn.reduce((a,x)=>a+x[1],0);
+ $('iceSub').textContent='TCO de '+mil(su+sd)+' em 3 anos. Só '+mil(su)+' é desenvolvimento, equipamento, hospedagem e IA; '+pct(sd/(su+sd)*100)+' fica abaixo da linha.';
+ const row=(x,c)=>`<div class="row ${c}"><span>${x[0]}</span><span>${mil(x[1])}</span></div>`;
+ $('ice').innerHTML=up.map(x=>row(x,'above')).join('')+'<div class="water"><span>linha d\'água</span></div>'+dn.map(x=>row(x,'below')).join('');
+ // cenários
+ $('cenT').innerHTML='<thead><tr><th>Cenário</th><th>VPL sem mitigação</th><th>VPL com mitigação</th><th>Payback com mitigação</th></tr></thead><tbody>'+Object.values(CENS).map(c=>{const q={...P,red:c.red,mult:c.mult},a=calc(q,'ajust'),m=calc(q,'mit');return `<tr class="${Math.abs(P.red-c.red)<.01&&P.mult===c.mult?'hl':''}"><td>${c.nome} (${pct(c.red)}, perdas ${String(c.mult).replace('.',',')}×)</td><td class="${a.vpl<0?'neg':''}">${mil(a.vpl)}</td><td class="${m.vpl<0?'neg':''}">${mil(m.vpl)}</td><td>${m.pay?'Mês '+m.pay:'Não se paga'}</td></tr>`}).join('')+'</tbody>';
+ const perdaAno=L.reduce((a,l)=>a+(l.fx+l.pc/100*bruto(P))*P.mult,0);
+ const folga=busca(x=>calc(P,ch).vpl>0&&ind(fluxo(P,ch,0,x),P).vpl>0,0,20);
+ $('lim').innerHTML='<tbody>'+[
+  ['Perdas estimadas por ano (benefício cheio, sem mitigação)',mil(perdaAno)],
+  ['Perda máxima tolerável por ano',mil(maxP)+' ('+pct(maxP/bruto(P)*100)+' do bruto)'],
+  ['Quanto as perdas podem crescer até o VPL zerar',folga>0?String(Math.round(folga*100)/100).replace('.',',')+'× o estimado':'Já negativo'],
+  ['Redução mínima no custo de peças para se pagar',minRed>=99.9?'Não se paga':pct(minRed)],
+  ['Redução da meta neste cenário',pct(P.red)]].map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('')+'</tbody>';
+ $('recTxt').textContent=r.vpl>0?'Seguir com o piloto, com mitigação. Neste cenário o projeto se paga no mês '+r.pay+', com VPL de '+mil(r.vpl)+'. O retorno depende de a redução no custo de peças passar de '+pct(minRed)+' e de as perdas ficarem abaixo de '+mil(maxP)+' por ano.':'Neste cenário o projeto não se paga em 36 meses. O piloto só deve avançar se medir uma redução no custo de peças acima de '+(minRed>=99.9?'—':pct(minRed))+' e perdas abaixo de '+mil(maxP)+' por ano.';
+ document.querySelectorAll('#cens button').forEach(b=>{const c=CENS[b.dataset.c];b.setAttribute('aria-pressed',Math.abs(P.red-c.red)<.01&&P.mult===c.mult)});
+}
+let drawData=null;const svg=$('chart');
+function draw(){
+ if(!drawData)return;const {R,ch}=drawData,W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
+ const ml=W<520?44:58,mr=W<520?12:110,mt=14,mb=30,all=Object.values(R).flatMap(x=>x.acs);
+ let lo=Math.min(0,...all),hi=Math.max(0,...all);const st=[50e3,100e3,200e3,250e3,500e3,1e6].find(s=>(hi-lo)/s<=7)||1e6;lo=Math.floor(lo/st)*st;hi=Math.ceil(hi/st)*st;if(hi===lo)hi=lo+st;
+ const X=m=>ml+(m-1)/35*(W-ml-mr),Y=v=>mt+(hi-v)/(hi-lo)*(H-mt-mb);let g='';
+ for(let v=lo;v<=hi+1;v+=st)g+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" ${v===0?'stroke-width="2" stroke="var(--soft)"':''}/><text x="${ml-8}" y="${Y(v)+4}" text-anchor="end">${nf.format(v/1000)}</text>`;
+ [1,6,12,18,24,30,36].filter((m,i)=>W>=520||i%2===0).forEach(m=>g+=`<text x="${X(m)}" y="${H-8}" text-anchor="middle">${m===1?'mês 1':m}</text>`);
+ g+=`<rect x="${X(1)}" y="${mt}" width="${X(9)-X(1)}" height="${H-mt-mb}" fill="var(--line)" opacity=".35"/><text x="${X(5)}" y="${mt+16}" text-anchor="middle">implantação</text>`;
+ const ends=[];
+ ['bruto','ajust','mit'].forEach(v=>{const a=R[v].acs,on=v===ch;g+=`<polyline fill="none" stroke="${COR[v]}" stroke-width="${on?4:2}" ${v==='bruto'?'stroke-dasharray="6 5"':''} stroke-linejoin="round" points="${a.map((y,i)=>X(i+1)+','+Y(y)).join(' ')}"/>`;ends.push([Y(a[35]),v,a[35]])});
+ ends.sort((a,b)=>a[0]-b[0]);for(let i=1;i<ends.length;i++)if(ends[i][0]-ends[i-1][0]<18)ends[i][0]=ends[i-1][0]+18;
+ if(W>=520)ends.forEach(e=>g+=`<text x="${W-mr+8}" y="${e[0]+4}" style="fill:${COR[e[1]]};font-weight:600">${mil(e[2])}</text>`);
+ const r=R[ch];if(r.pay){const x=X(r.pay),y=Y(r.acs[r.pay-1]);g+=`<circle cx="${x}" cy="${y}" r="6" fill="var(--mag)" stroke="var(--panel)" stroke-width="2"/><text x="${x}" y="${y-14}" text-anchor="middle" style="fill:var(--ink);font-weight:600">payback mês ${r.pay}</text>`}
+ svg.innerHTML=g;
+}
+const ro=new ResizeObserver(draw);ro.observe(svg);
+$('cens').innerHTML=Object.entries(CENS).map(([k,c])=>`<button type="button" data-c="${k}">${c.nome}</button>`).join('');
+$('cens').addEventListener('click',e=>{const k=e.target.dataset.c;if(!k)return;P.red=CENS[k].red;P.mult=CENS[k].mult;sync()});
+$('ctls').innerHTML=CTL.map(c=>`<div class="ctl"><label for="c-${c[0]}">${c[1]} <output id="o-${c[0]}"></output></label><input type="range" id="c-${c[0]}" min="${c[2]}" max="${c[3]}" step="${c[4]}"><small id="h-${c[0]}"></small></div>`).join('');
+CTL.forEach(c=>$('c-'+c[0]).addEventListener('input',e=>{P[c[0]]=+e.target.value;sync(true)}));
+$('mitOn').addEventListener('change',e=>{P.mitOn=e.target.checked;render()});
+const SIMS=[['Atraso de 6 meses',{atraso:6}],['Custos 50% maiores',{custo:1.5}],['Perdas em dobro',{mult:2}],['Metade da meta',{red:4.55}],['Km de 12 milhões',{km:12}]];
+$('sims').innerHTML=SIMS.map((s,i)=>`<button type="button" data-i="${i}">${s[0]}</button>`).join('');
+$('sims').addEventListener('click',e=>{const i=e.target.dataset.i;if(i===undefined)return;Object.assign(P,SIMS[i][1]);sync()});
+$('reset').addEventListener('click',()=>{P={...BASE};L=PERDAS0.map(x=>({...x}));$('mitOn').checked=true;tabela();sync()});
+function sync(fromSlider){CTL.forEach(c=>{const el=$('c-'+c[0]);if(!fromSlider)el.value=P[c[0]];$('o-'+c[0]).textContent=c[5](P[c[0]]);$('h-'+c[0]).textContent=c[6](P)});render()}
+function tabela(){
+ $('perdas').innerHTML='<thead><tr><th>Armadilha e perda</th><th>R$ por ano</th><th>% do bruto</th><th>Eficácia da mitigação</th><th>Começa no mês</th></tr></thead><tbody>'+L.map((l,i)=>`<tr><td><b>${l.a}</b><br>${l.n}</td><td><input inputmode="numeric" data-i="${i}" data-k="fx" value="${nf.format(l.fx)}" aria-label="R$ por ano"></td><td><input inputmode="decimal" data-i="${i}" data-k="pc" value="${String(l.pc).replace('.',',')}" aria-label="% do bruto"></td><td><input inputmode="numeric" data-i="${i}" data-k="ef" value="${l.ef}" aria-label="Eficácia %"></td><td>${10+l.ini}${l.prop?'':' (cheio)'}</td></tr>`).join('')+'</tbody>';
+}
+$('perdas').addEventListener('change',e=>{const t=e.target;if(!t.dataset.k)return;const v=parseFloat(t.value.replace(/\./g,'').replace(',','.'));if(isNaN(v)||v<0){t.value=t.dataset.k==='fx'?nf.format(L[t.dataset.i].fx):L[t.dataset.i][t.dataset.k];return}L[t.dataset.i][t.dataset.k]=t.dataset.k==='ef'?Math.min(100,v):v;if(t.dataset.k==='fx')t.value=nf.format(v);render()});
+tabela();sync();
+}
+</script>
+</body>
+</html>
