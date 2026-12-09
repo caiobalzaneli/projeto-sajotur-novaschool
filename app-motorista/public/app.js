@@ -64,6 +64,11 @@ function nomeCategoria(id) {
   return (config.categorias.find((c) => c.id === id) || {}).nome || id;
 }
 
+// Relato enviado só com o áudio pode ainda estar sem carro ou sem tipo de defeito.
+function tituloRelato(l) {
+  return `Carro ${l.veiculo || 'a confirmar'} · ${l.categoria ? nomeCategoria(l.categoria) : 'defeito a confirmar'}`;
+}
+
 // ---------- Fila local (IndexedDB) ----------
 const fila = {
   db: null,
@@ -301,7 +306,7 @@ async function mostrarMeus() {
     const li = document.createElement('li');
     li.className = `item ${l.classe}`;
     const titulo = document.createElement('strong');
-    titulo.textContent = `Carro ${l.veiculo} · ${nomeCategoria(l.categoria)}`;
+    titulo.textContent = tituloRelato(l);
     const quando = Object.assign(document.createElement('small'), { textContent: dataHora(l.criado_em) });
     const status = Object.assign(document.createElement('span'), { className: 'status', textContent: l.status });
     li.append(titulo, quando, status);
@@ -372,7 +377,8 @@ const microfone = {
 
 // ---------- Conversa ----------
 // O relato é uma conversa com a "Oficina": ela pergunta, o motorista responde por botão, texto ou áudio.
-// Só o essencial: carro, tipo de defeito, se o ônibus pode rodar e o relato. A foto é opcional (📷).
+// O motorista conta tudo num áudio (carro, defeito, se pode rodar); a IA preenche, ele confirma e responde
+// de 3 a 5 perguntas sobre o defeito. Sem IA ou sem sinal, o app pergunta carro, defeito e "pode rodar" com botões.
 const horaAgora = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
 const chat = {
@@ -549,42 +555,47 @@ function primeiroNome() { return (perfil?.motorista || '').split(/\s+/)[0] || ''
 function novaConversa() {
   conferencia++;
   voz.parar();
-  conversa = { dados: { audio: null, foto: null, descricao: '' }, situacao: 'relatando' };
+  conversa = { dados: { audio: null, foto: null, descricao: '', veiculo: null, categoria: null, podeSeguir: null }, situacao: 'relatando' };
   chat.limpar();
   chat.sistema('⚠️ Use só com o ônibus parado em local seguro.');
-  perguntarCarro();
+  perguntarRelato();
 }
 
-function perguntarCarro() {
-  const nome = primeiroNome();
-  chat.bot(`Olá${nome ? `, ${nome}` : ''}! Qual é o carro? Digite o prefixo.`);
+// O que ainda falta entre carro, tipo de defeito e "pode rodar".
+function faltando(d) {
+  return ['veiculo', 'categoria', 'podeSeguir'].filter((k) => d[k] === null || d[k] === undefined || d[k] === '');
+}
+
+// Perguntas com botão, só para o que o motorista não disse no áudio (ou para corrigir). Cada uma chama `depois`.
+function perguntarCarro(depois) {
+  chat.bot('Qual é o carro? Digite o prefixo.');
   const ultimo = localStorage.getItem('ultimoVeiculo');
-  if (ultimo) chat.opcoes([{ rotulo: `Carro ${ultimo}`, acao: () => receberCarro(ultimo) }]);
-  configurarCaixa({ texto: true, placeholder: 'Prefixo do carro', lista: true, aoTexto: receberCarro });
+  if (ultimo) chat.opcoes([{ rotulo: `Carro ${ultimo}`, acao: () => receberCarro(ultimo, depois) }]);
+  configurarCaixa({ texto: true, placeholder: 'Prefixo do carro', lista: true, aoTexto: (t) => receberCarro(t, depois) });
 }
 
-function receberCarro(digitado) {
+function receberCarro(digitado, depois) {
   chat.tirarOpcoes();
   chat.eu({ texto: digitado });
   if (frota().length) {
     const carro = acharCarro(digitado);
     if (!carro) {
       chat.bot(`Não achei o carro ${digitado} na frota. Confira o número e digite de novo.`);
-      chat.opcoes([{ rotulo: `Usar ${digitado} mesmo assim`, acao: () => definirCarro(digitado) }]);
+      chat.opcoes([{ rotulo: `Usar ${digitado} mesmo assim`, acao: () => definirCarro(digitado, depois) }]);
       return;
     }
-    return definirCarro(carro.prefixo);
+    return definirCarro(carro.prefixo, depois);
   }
-  definirCarro(digitado);
+  definirCarro(digitado, depois);
 }
 
-function definirCarro(prefixo) {
-  conversa.dados.veiculo = prefixo;
-  localStorage.setItem('ultimoVeiculo', prefixo);
-  perguntarDefeito();
+function definirCarro(prefixo, depois) {
+  conversa.dados.veiculo = prefixo.toUpperCase();
+  localStorage.setItem('ultimoVeiculo', conversa.dados.veiculo);
+  depois();
 }
 
-function perguntarDefeito() {
+function perguntarDefeito(depois) {
   chat.bot('Qual é o defeito?');
   configurarCaixa({});
   chat.opcoes(config.categorias.map((c) => ({
@@ -593,18 +604,18 @@ function perguntarDefeito() {
     acao: () => {
       chat.eu({ texto: c.nome });
       conversa.dados.categoria = c.id;
-      perguntarSeRoda();
+      depois();
     },
   })), { grade: true });
 }
 
-function perguntarSeRoda() {
+function perguntarSeRoda(depois) {
   chat.bot('O ônibus pode rodar com segurança?');
   configurarCaixa({});
   const responder = (pode) => {
     chat.eu({ texto: pode ? 'Sim, pode rodar' : 'Não, precisa parar' });
     conversa.dados.podeSeguir = pode;
-    perguntarRelato();
+    depois();
   };
   chat.opcoes([
     { rotulo: 'Sim, pode rodar', acao: () => responder(true) },
@@ -612,13 +623,24 @@ function perguntarSeRoda() {
   ], { grade: true });
 }
 
+// Pergunta, um de cada vez, os campos da lista.
+function completarDados(campos, depois) {
+  const [campo, ...resto] = campos;
+  if (!campo) return depois();
+  const perguntar = { veiculo: perguntarCarro, categoria: perguntarDefeito, podeSeguir: perguntarSeRoda }[campo];
+  perguntar(() => completarDados(resto, depois));
+}
+
+// O relato começa pelo áudio: o motorista conta tudo de uma vez, e a IA preenche carro, defeito e "pode rodar".
 function perguntarRelato() {
   const d = conversa.dados;
+  const nome = primeiroNome();
+  const ola = `Olá${nome ? `, ${nome}` : ''}!`;
   chat.bot(audioPossivel()
-    ? 'Conte o que aconteceu: toque no 🎙️ para mandar um áudio ou escreva. Se quiser, mande uma foto pelo 📷.'
-    : 'Conte o que aconteceu, escrevendo aqui embaixo. Se quiser, mande uma foto pelo 📷.');
+    ? `${ola} Toque no 🎙️ e conte tudo num áudio: o número do carro, o que aconteceu e se o ônibus pode rodar. Se quiser, mande uma foto pelo 📷.`
+    : `${ola} Escreva aqui embaixo o número do carro, o que aconteceu e se o ônibus pode rodar. Se quiser, mande uma foto pelo 📷.`);
   const pronto = () => {
-    chat.bot(`Pronto. Carro ${d.veiculo}, ${nomeCategoria(d.categoria).toLowerCase()}, ${d.podeSeguir ? 'pode rodar' : 'precisa parar'}. Posso enviar para a oficina?`, { ler: true });
+    chat.bot('Recebi. Posso enviar para a oficina?', { ler: true });
     chat.opcoes([
       { rotulo: '✅ Enviar relato', classe: 'principal', acao: enviarRelatoDaConversa },
       { rotulo: 'Recomeçar', acao: () => { if (confirm('Apagar este relato e começar de novo?')) novaConversa(); } },
@@ -650,6 +672,18 @@ function perguntarRelato() {
   });
 }
 
+function avisarSePrecisaParar() {
+  if (conversa?.dados.podeSeguir === false) {
+    chat.bot('Como o ônibus precisa parar, avise também o tráfego pelo canal de sempre.', { classe: 'importante' });
+  }
+}
+
+function concluirConversa() {
+  if (conversa) conversa.situacao = 'concluida';
+  configurarCaixa({});
+  chat.opcoes([{ rotulo: 'Novo relato', acao: novaConversa }]);
+}
+
 async function enviarRelatoDaConversa() {
   const d = conversa.dados;
   if (!d.audio && !d.descricao) return chat.bot('Falta contar o que aconteceu, por áudio ou por escrito.');
@@ -658,8 +692,8 @@ async function enviarRelatoDaConversa() {
     id: novoId(),
     matricula: perfil.matricula,
     motorista: perfil.motorista,
-    veiculo: d.veiculo,
-    categoria: d.categoria,
+    veiculo: d.veiculo || '',
+    categoria: d.categoria || '',
     podeSeguir: d.podeSeguir,
     descricao: d.descricao,
     km: null,
@@ -677,26 +711,88 @@ async function enviarRelatoDaConversa() {
   const enviados = await sincronizar();
   const chegou = enviados.has(item.id);
   chat.marcarEnvio(chegou);
-  if (!chegou) {
-    chat.bot('Sem sinal agora. O relato ficou guardado no celular e vai ser enviado sozinho quando tiver internet.');
-  } else {
-    chat.bot('Recebido! A oficina já tem o seu relato.');
+  if (chegou) {
+    chat.bot(d.audio ? 'Recebido! Estou ouvindo o seu áudio para preencher o relato.' : 'Recebido! Estou lendo o seu relato.', { ler: false });
+    return acompanharConferencia({ id: item.id, veiculo: d.veiculo, categoria: d.categoria }, { conferirDados: true });
   }
-  if (!d.podeSeguir) chat.bot('Como o ônibus precisa parar, avise também o tráfego pelo canal de sempre.', { classe: 'importante' });
-  if (chegou) return acompanharConferencia({ id: item.id, veiculo: d.veiculo, categoria: d.categoria });
-  conversa.situacao = 'concluida';
-  chat.opcoes([{ rotulo: 'Novo relato', acao: novaConversa }]);
+
+  // Sem sinal, ninguém ouve o áudio agora: o motorista marca o principal aqui mesmo, e vai tudo junto depois.
+  chat.bot('Sem sinal agora. O relato ficou guardado no celular e vai ser enviado sozinho quando tiver internet.');
+  const campos = faltando(d);
+  if (campos.length) chat.bot('Para a oficina já saber o principal, responda rapidinho:', { ler: false });
+  completarDados(campos, async () => {
+    const naFila = (await fila.todos()).find((i) => i.id === item.id);
+    if (naFila) await fila.guardar({ ...naFila, veiculo: d.veiculo || '', categoria: d.categoria || '', podeSeguir: d.podeSeguir });
+    else await enviarDados(item.id, { veiculo: d.veiculo, categoria: d.categoria, podeSeguir: d.podeSeguir });
+    chat.bot('Pronto, ficou tudo guardado.');
+    avisarSePrecisaParar();
+    concluirConversa();
+  });
+}
+
+// Manda ao servidor o carro, o defeito e o "pode rodar" que o motorista marcou ou corrigiu.
+async function enviarDados(id, dados) {
+  try {
+    const resp = await fetch(`/api/relatos/${id}/dados`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ matricula: perfil.matricula, ...dados }),
+    });
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
+function juntarFrases(itens) {
+  return itens.length > 1 ? `${itens.slice(0, -1).join(', ')} e ${itens.at(-1)}` : itens[0];
+}
+
+// Mostra o que a IA entendeu do áudio, pede confirmação e pergunta o que faltou.
+function conferirDados(relato, info, depois) {
+  const d = conversa.dados;
+  const s = info?.dados || {};
+  if (s.veiculo) d.veiculo = s.veiculo;
+  if (s.categoria) d.categoria = s.categoria;
+  if (s.podeSeguir === true || s.podeSeguir === false) d.podeSeguir = s.podeSeguir;
+  const doServidor = { veiculo: s.veiculo || null, categoria: s.categoria || null, podeSeguir: s.podeSeguir ?? null };
+
+  const fechar = (campos) => completarDados(campos, async () => {
+    const mudou = Object.fromEntries(['veiculo', 'categoria', 'podeSeguir']
+      .filter((k) => d[k] !== null && d[k] !== doServidor[k]).map((k) => [k, d[k]]));
+    if (Object.keys(mudou).length && !(await enviarDados(relato.id, mudou))) {
+      chat.sistema('Não foi possível mandar agora. A oficina vai ouvir o seu áudio.');
+    }
+    relato.veiculo = d.veiculo;
+    relato.categoria = d.categoria;
+    avisarSePrecisaParar();
+    depois();
+  });
+
+  const entendi = [];
+  if (d.veiculo) entendi.push(`carro ${d.veiculo}`);
+  if (d.categoria) entendi.push(nomeCategoria(d.categoria).toLowerCase());
+  if (d.podeSeguir !== null) entendi.push(d.podeSeguir ? 'o ônibus pode rodar' : 'o ônibus precisa parar');
+  if (!entendi.length) {
+    chat.bot('Para completar o relato, me diga:', { ler: false });
+    return fechar(faltando(d));
+  }
+  chat.bot(`Entendi: ${juntarFrases(entendi)}. Está certo?`);
+  configurarCaixa({});
+  chat.opcoes([
+    { rotulo: 'Sim, está certo', classe: 'principal', acao: () => { chat.eu({ texto: 'Sim, está certo' }); fechar(faltando(d)); } },
+    { rotulo: 'Corrigir', acao: () => { chat.eu({ texto: 'Corrigir' }); fechar(['veiculo', 'categoria', 'podeSeguir']); } },
+  ], { grade: true });
 }
 
 // ---------- Perguntas da oficina ----------
-// Depois do envio, a IA confere o relato e pode fazer até 2 perguntas, só o essencial para o diagnóstico.
+// Depois do envio, a IA confere o relato e faz de 3 a 5 perguntas sobre o defeito.
 async function buscarPerguntas(id) {
   const resp = await fetch(`/api/relatos/${id}/perguntas?matricula=${encodeURIComponent(perfil.matricula)}`);
   if (!resp.ok) throw new Error(`Erro ${resp.status}`);
   return resp.json();
 }
 
-async function acompanharConferencia(relato) {
+async function acompanharConferencia(relato, { conferirDados: conferir = false } = {}) {
   const minha = ++conferencia;
   chat.digitando(true);
   const fim = Date.now() + 3 * 60 * 1000; // a transcrição do áudio pode levar até 1 a 2 minutos
@@ -710,13 +806,31 @@ async function acompanharConferencia(relato) {
   }
   if (minha !== conferencia) return; // começou outra conversa
   chat.digitando(false);
-  if (ultima?.situacao === 'perguntas') return fazerPerguntas(relato, ultima);
-  chat.bot(ultima?.situacao === 'completa'
-    ? 'Relato completo. Obrigado!'
-    : 'Se a oficina precisar de mais algum detalhe, a pergunta vai aparecer em "Meus relatos".');
-  if (conversa) conversa.situacao = 'concluida';
-  chat.opcoes([{ rotulo: 'Novo relato', acao: novaConversa }]);
-  atualizarPerguntasPendentes();
+  const seguir = () => {
+    const o = ultima?.orientacao;
+    if (ultima?.situacao === 'perguntas') {
+      // Se já dá para ver que o ônibus não deve seguir, o motorista fica sabendo antes das perguntas.
+      if (o && !o.podeSeguir) mostrarOrientacao(o);
+      return fazerPerguntas(relato, ultima);
+    }
+    if (ultima?.situacao === 'completa' && o) mostrarOrientacao(o);
+    chat.bot(ultima?.situacao === 'completa'
+      ? 'Relato completo. Obrigado!'
+      : 'Se a oficina precisar de mais algum detalhe, a pergunta vai aparecer em "Meus relatos".');
+    concluirConversa();
+    atualizarPerguntasPendentes();
+  };
+  if (conferir) return conferirDados(relato, ultima, seguir);
+  seguir();
+}
+
+// A IA diz ao motorista se o ônibus pode seguir viagem ou não, em destaque. A oficina confirma depois.
+function mostrarOrientacao(o) {
+  // Tira o começo repetido da mensagem da IA ("Não siga viagem. Não siga viagem...").
+  const resto = o.mensagem.replace(/^(pelo que você contou,\s*)?(não siga viagem|pode seguir viagem)[.!:,]?\s*/i, '');
+  chat.bot(`${o.podeSeguir ? '✅ Pode seguir viagem.' : '🛑 Não siga viagem.'} ${resto}`.trim(),
+    { classe: o.podeSeguir ? 'orientacao segue' : 'orientacao para' });
+  chat.sistema('Orientação automática pelo que você contou. A oficina confirma.');
 }
 
 function fazerPerguntas(relato, dados) {
@@ -725,9 +839,10 @@ function fazerPerguntas(relato, dados) {
   const respostas = [];
   conversa = conversa || { dados: {}, situacao: 'perguntas' };
   conversa.situacao = 'perguntas';
+  const carro = relato.veiculo ? ` do carro ${relato.veiculo}` : '';
   chat.bot(perguntas.length > 1
-    ? `A oficina precisa saber só mais ${perguntas.length} coisas sobre o carro ${relato.veiculo}.`
-    : `A oficina precisa saber só mais uma coisa sobre o carro ${relato.veiculo}.`);
+    ? `A oficina tem ${perguntas.length} perguntas sobre o defeito${carro}. Responda por áudio ou por escrito.`
+    : `A oficina tem uma pergunta sobre o defeito${carro}.`);
 
   const perguntar = (i) => {
     if (i >= perguntas.length) return enviarRespostasDaConversa(relato, dados.rodada.numero, respostas);
@@ -784,7 +899,7 @@ async function responderPeloChat(l) {
   conversa = { dados: {}, situacao: 'perguntas' };
   mostrarTela('tela-chat', { manterConversa: true });
   chat.limpar();
-  chat.sistema(`Carro ${l.veiculo} · ${nomeCategoria(l.categoria)} · ${dataHora(l.criado_em)}`);
+  chat.sistema(`${tituloRelato(l)} · ${dataHora(l.criado_em)}`);
   fazerPerguntas({ id: l.id, veiculo: l.veiculo, categoria: l.categoria }, dados);
 }
 

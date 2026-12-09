@@ -8,9 +8,10 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
 - Servidor local, com dados num arquivo SQLite na rede da empresa.
 - **Transcrição dos áudios com Whisper local** (acrescentada em 08/12/2026): o áudio vira texto no próprio computador do servidor, sem sair da empresa.
 - **Análise do relato pela IA, pela API do OpenRouter** (acrescentada em 08/12/2026). A IA, como mecânico chefe:
-  - confere se o relato bate com o tipo de defeito marcado;
-  - analisa o defeito;
-  - pergunta ao motorista o que falta para a OS completa (qual roda, qual poltrona...), em rodadas, até ter tudo.
+  - preenche o carro, o tipo de defeito e se o ônibus pode rodar a partir do que o motorista disse no áudio (acrescentado em 09/12/2026);
+  - confere se o relato bate com o tipo de defeito;
+  - analisa o defeito e diz ao motorista se o ônibus pode seguir viagem ou não;
+  - faz de 3 a 5 perguntas sobre o defeito.
 
   O servidor chama o OpenRouter direto, sem o n8n. Um fluxo do n8n continua possível como alternativa: veja [`n8n/README.md`](n8n/README.md).
 - **Lançamento da OS no Auto.Sky por um robô, depois da aprovação no painel** (acrescentado em 08/12/2026). Como o Auto.Sky não tem API, o robô preenche a OS pelo teclado e confere pelos prints da tela. Veja a seção [Lançamento da OS no Auto.Sky (robô)](#lançamento-da-os-no-autosky-robô).
@@ -19,18 +20,19 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
 
 **Motorista** (`/`)
 - Primeiro acesso: matrícula, nome e aceite do uso dos dados. O texto do aceite é provisório e depende do parecer de LGPD (questão 13).
-- **Relato em formato de conversa**, como num aplicativo de mensagens. A "Oficina" pergunta e o motorista responde tocando num botão, escrevendo ou mandando áudio. São só quatro passos:
-  1. o carro (com atalho para o último usado);
-  2. o tipo de defeito, com os itens de segurança em vermelho;
-  3. se o ônibus pode rodar com segurança;
-  4. o que aconteceu, por áudio de até 2 minutos (botão 🎙️) ou por escrito. A foto é opcional, pelo botão 📷.
+- **Relato em formato de conversa**, como num aplicativo de mensagens, começando por **um áudio só**:
+  1. O motorista toca no 🎙️ e conta tudo de uma vez: o número do carro, o que aconteceu e se o ônibus pode rodar. Áudio de até 2 minutos, ou por escrito. A foto é opcional, pelo botão 📷.
+  2. Um toque em "✅ Enviar relato". As mensagens do motorista ganham ✓ quando ficam guardadas no celular e ✓✓ quando a oficina recebe.
+  3. A IA ouve o relato (pela transcrição) e preenche o carro, o tipo de defeito e se o ônibus pode rodar. A conversa mostra "Entendi: carro 094, freio, o ônibus precisa parar. Está certo?", com os botões "Sim, está certo" e "Corrigir".
+  4. O que o motorista não disse, ou quer corrigir, é perguntado com botões: o carro (com atalho para o último usado e conferência na frota), o tipo de defeito (itens de segurança em vermelho) e se o ônibus pode rodar.
 
-  Depois, um toque em "✅ Enviar relato". As mensagens do motorista ganham ✓ quando ficam guardadas no celular e ✓✓ quando a oficina recebe.
+  **Sem IA, sem transcrição ou sem sinal**, o app pergunta carro, defeito e "pode rodar" com os botões logo depois do envio, e o relato segue normalmente.
 - **Funciona sem sinal:** o relato fica guardado no celular e é enviado sozinho quando houver internet, sem duplicar.
 - "Meus relatos": o motorista acompanha o andamento (recebido, em análise, OS aberta).
 - **Perguntas da oficina:**
   - Logo depois do envio, a conversa mostra a oficina "digitando…" enquanto a IA confere o relato.
-  - Se faltar algo essencial, chegam no máximo 2 perguntas, uma de cada vez, na própria conversa. O motorista responde por texto, por áudio ou com "Não sei".
+  - Chegam **de 3 a 5 perguntas sobre o defeito**, uma de cada vez, na própria conversa. O motorista responde por texto, por áudio ou com "Não sei".
+  - **Pode seguir ou não:** a IA diz ao motorista, num balão em destaque, se o ônibus pode seguir viagem ("✅ Pode seguir viagem" ou "🛑 Não siga viagem"), com uma orientação curta. Se o ônibus não deve seguir, o aviso aparece já antes das perguntas; a orientação final vem depois das respostas. A conversa lembra que é uma orientação automática e que a oficina confirma.
   - **Mensagens em voz alta:** o celular lê as mensagens da oficina assim que chegam. Cada mensagem tem um 🔊 para ouvir de novo, e o 🔊 no topo da conversa liga ou desliga a leitura automática.
     - A leitura usa a voz do próprio celular: não tem custo, e o texto não sai do aparelho.
     - A leitura para quando o motorista toca em gravar, para a voz não entrar na gravação.
@@ -38,7 +40,9 @@ O motorista relata o defeito pelo celular e a oficina recebe o relato num painel
   - Se ele sair da conversa, "Meus relatos" ganha um contador vermelho e o botão "Responder perguntas", que abre a conversa nas perguntas.
 
 **Oficina** (`/painel`, protegido por PIN)
-- Lista de relatos com áudio, foto e as etiquetas "Segurança", "Não pode seguir", "Incompleto" e "Sugestão: defeito simples".
+- **Alerta grande de "não pode seguir":** uma faixa vermelha no topo do painel mostra quantos carros, e quais, a IA disse que não podem seguir viagem e ainda não têm OS. Em cada relato, um quadro grande diz "🛑 NÃO PODE SEGUIR VIAGEM" ou "✅ PODE SEGUIR VIAGEM", com o motivo. Na dúvida, a IA diz que não pode seguir; e, se o motorista disse que o ônibus precisa parar, ela nunca libera.
+- Lista de relatos com áudio, foto e as etiquetas "Segurança", "Não pode seguir", "Incompleto", "Sugestão: defeito simples" e "Preenchido pela IA" (carro, defeito ou "pode rodar" tirados do áudio; passe o mouse para ver quais).
+- Um relato sem o número do carro não pode ser lançado no Auto.Sky até o motorista informar.
 - **Transcrição automática** de cada áudio, mostrada abaixo do player. Enquanto o texto não fica pronto, aparece "Transcrevendo o áudio…".
 - **Análise da IA** em cada relato:
   - aviso de relato diferente do tipo marcado;
@@ -86,7 +90,8 @@ O logotipo **não fica no repositório**. Para mostrá-lo no cabeçalho do app e
 - **Alternativa com o n8n:** preencha `ANALISE_WEBHOOK` no `iniciar.bat`. Com o webhook preenchido, o servidor usa o n8n no lugar do OpenRouter direto. Veja [`n8n/README.md`](n8n/README.md).
 - **Ordem:** a análise espera a transcrição do áudio terminar. Por isso, a pergunta pode levar um ou dois minutos para chegar ao celular.
 - **O que vai para o OpenRouter:** só texto. Não vão o áudio, a foto, o nome nem a matrícula. O texto do relato sai da empresa, então vale incluir isso no parecer de LGPD (questão 13).
-- **Limite de perguntas:** só o essencial para o diagnóstico, com foco em saber se o ônibus pode rodar: no máximo 2 perguntas, em uma rodada (`ANALISE_MAX_RODADAS`, padrão 2: a segunda análise já não pergunta mais e lista o que ficou faltando). Detalhes que a oficina vê ao olhar o ônibus, como número da poltrona ou qual lâmpada, não são perguntados.
+- **Perguntas:** de 3 a 5 sobre o defeito, em uma rodada (`ANALISE_MAX_RODADAS`, padrão 2: a segunda análise já não pergunta mais e lista o que ficou faltando). A IA não pergunta o carro, o tipo de defeito nem se o ônibus pode rodar (o app pergunta isso com botões, quando falta), nem detalhes que a oficina vê ao olhar o ônibus, como número da poltrona ou qual lâmpada.
+- **Carro tirado do áudio:** o número que o motorista disse é procurado na lista da frota, também sem os zeros à esquerda ("94" vira "094"). Se não estiver na frota, o campo fica vazio e o app pergunta.
 - **É uma ajuda, não uma decisão:** o chefe de oficina confere a análise antes de abrir a OS, principalmente em itens de segurança.
 - **Sem IA:** sem a chave, sem crédito ou sem internet, os relatos chegam normalmente. O painel mostra um aviso amarelo, e os relatos sem análise são tentados de novo a cada 2 minutos.
 

@@ -7,12 +7,13 @@ O servidor do app **não fala direto com nenhuma IA**. Quando chega um relato, o
 O que acontece com cada relato:
 1. O áudio do motorista é transcrito no próprio computador do servidor, pelo Whisper local, como antes.
 2. O servidor manda para o n8n **só texto**: carro e tipo do carro, tipo de defeito marcado, se pode seguir, km, local, texto escrito, transcrição do áudio e respostas anteriores. Não vão o áudio, a foto, o nome nem a matrícula do motorista.
-3. A IA, no papel de mecânico chefe, faz três coisas:
-   - confere se o relato bate com o tipo marcado;
-   - analisa o defeito;
-   - devolve no máximo 2 perguntas, só o essencial para o diagnóstico e para saber se o ônibus pode rodar, como "Acende luz vermelha no painel?".
+3. A IA, no papel de mecânico chefe:
+   - tira do relato o carro, o tipo de defeito e se o ônibus pode rodar, quando o motorista contou tudo no áudio;
+   - confere se o relato bate com o tipo de defeito;
+   - analisa o defeito e diz se o ônibus pode seguir viagem ou não;
+   - devolve de 3 a 5 perguntas sobre o defeito, como "Acende alguma luz no painel?".
 4. O motorista vê as perguntas no celular e responde por texto ou por áudio.
-5. A resposta volta para o n8n, e a rodada se repete até a IA considerar o relato completo, até o limite de 2 análises (`ANALISE_MAX_RODADAS`; a última não pergunta mais).
+5. As respostas voltam para o n8n numa segunda análise, a final (`ANALISE_MAX_RODADAS`, padrão 2; a última não pergunta mais).
 6. O painel mostra a conferência, o resumo pronto para a OS, as informações e pendências, a visão do mecânico e todas as perguntas e respostas.
 
 Sem webhook configurado, ou com o n8n fora do ar, o app funciona como antes, só sem as perguntas. Relatos sem análise são tentados de novo a cada 2 minutos, se forem dos últimos 3 dias e ainda estiverem abertos.
@@ -113,12 +114,14 @@ A resposta precisa estar no formato de `{{ $json.body.esquema }}`. Se o nó tive
 
 ## O que o webhook deve devolver
 O objeto da análise no formato do `esquema`, com estes campos:
+- `dados_relato`, com `carro` (como o motorista disse; vazio se não disse) e `pode_seguir` (sim, nao ou nao_disse);
 - `coerente`, `divergencia`, `categoria_sugerida`;
 - `analise_mecanica`, `causas_provaveis`, `inspecionar`;
 - `risco` (baixo, medio ou alto), `alerta_seguranca`;
+- `veredito_pode_seguir` (sim ou nao), `motivo_veredito` (para a oficina) e `mensagem_motorista` (o que o motorista lê no celular);
 - `informacoes_os`, com sistema, componente, localização, sintoma, quando ocorre, desde quando e luzes do painel;
 - `pendencias`;
-- `perguntas`, uma lista de `{ pergunta, motivo }`, vazia quando não falta nada;
+- `perguntas`, uma lista de 3 a 5 `{ pergunta, motivo }`, vazia na análise final;
 - `completo_para_os`, `resumo_os`.
 
 Como o n8n devolve formatos diferentes conforme o nó, o servidor também aceita:

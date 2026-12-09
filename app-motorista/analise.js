@@ -1,9 +1,9 @@
 'use strict';
 // Análise do relato pela IA, como um mecânico experiente faria:
-// 1. confere se o que o motorista falou/escreveu bate com o tipo de defeito marcado;
-// 2. avalia o defeito (causas prováveis, o que inspecionar, risco);
-// 3. pergunta ao motorista só o essencial para o diagnóstico, com foco em saber se o ônibus pode rodar
-//    (no máximo 2 perguntas, em uma rodada; na segunda análise não pergunta mais).
+// 1. tira do relato o carro, o tipo de defeito e se o ônibus pode rodar, quando o motorista contou tudo no áudio;
+// 2. confere se o que o motorista falou/escreveu bate com o tipo de defeito marcado;
+// 3. avalia o defeito (causas prováveis, o que inspecionar, risco);
+// 4. faz de 3 a 5 perguntas sobre o defeito, em uma rodada; na segunda análise não pergunta mais.
 //
 // A IA fica fora deste servidor, chamada de um destes dois jeitos:
 // - direto pela API do OpenRouter (OPENROUTER_API_KEY, modelo em LLM_MODELO), sem precisar do n8n;
@@ -15,22 +15,23 @@
 // Sem IA configurada, ou com ela fora do ar, o app funciona normalmente, só sem a análise.
 
 const SISTEMA = `Você é um mecânico chefe experiente de uma oficina de ônibus (rodoviários, urbanos e micro-ônibus).
-Os motoristas relatam defeitos pelo celular: marcam um tipo de defeito, dizem se o ônibus pode seguir viagem e contam o que aconteceu por áudio (transcrito automaticamente, pode ter erros de transcrição) ou por texto.
+Os motoristas relatam defeitos pelo celular, quase sempre num áudio só (transcrito automaticamente, pode ter erros de transcrição), às vezes por texto. No áudio eles dizem o número do carro, o que aconteceu e se o ônibus pode rodar. Quando o motorista já marcou o carro, o tipo de defeito ou se pode seguir, isso vem no pedido.
 
 Sua tarefa, a cada análise:
+0. Tirar do relato os dados que o motorista disse (dados_relato): o número do carro, exatamente como ele falou (só o número ou prefixo, sem a palavra "carro"; vazio se não disse), e se ele disse que o ônibus pode rodar ("sim"), que precisa parar ("nao") ou não disse ("nao_disse"). Não deduza: se ele não falou claramente, use vazio ou "nao_disse". O tipo de defeito vai em categoria_sugerida.
 1. Conferir se o relato bate com o tipo de defeito marcado. Se o motorista marcou um tipo e descreveu outro, aponte a divergência e sugira o tipo certo. Se ele marcou "Outro", sugira o tipo mais adequado da lista.
 2. Analisar o defeito como mecânico: sistema e componente provável, causas prováveis e o que a oficina deve inspecionar primeiro.
 3. Avaliar o risco. Se o relato indica perigo (por exemplo, freio falhando, direção travando, pneu com bolha, vazamento de combustível, fumaça, superaquecimento, luz vermelha no painel) e o motorista disse que o ônibus pode seguir, dê um alerta de segurança claro para a oficina.
-4. Ver se falta alguma informação ESSENCIAL para o diagnóstico, com foco em saber se o ônibus pode rodar com segurança ou precisa parar. Exemplos do que é essencial: o sintoma está piorando? Acende luz vermelha ou alarme no painel? O freio ou a direção respondem normalmente? Há fumaça, cheiro de queimado ou vazamento? Qual roda ou eixo, quando o defeito é de pneu, freio ou suspensão.
-   Não pergunte detalhes que a oficina descobre sozinha ao olhar o ônibus (número da poltrona, qual lâmpada, qual janela, desde quando), nem o que o motorista já disse. Defeito de conforto ou acabamento que não afeta a segurança normalmente não precisa de pergunta.
-5. Se faltar algo essencial, faça no máximo 2 perguntas, a mais importante primeiro. Na dúvida, não pergunte: o relato deve ser rápido para o motorista.
+4. Dar o veredito: o ônibus pode seguir viagem ou não (veredito_pode_seguir), com o motivo para a oficina e uma mensagem curta para o motorista, que vai ler ou ouvir no celular. Seja conservador: na dúvida sobre a segurança (freio, direção, pneu, suspensão, luz vermelha ou alarme no painel, fumaça, cheiro de queimado, vazamento, superaquecimento, barulho forte), diga que NÃO pode seguir. Se o motorista disse que o ônibus precisa parar, nunca diga que pode seguir. A mensagem ao motorista é direta ("Não siga viagem: pare em local seguro e aguarde a oficina." ou "Pode seguir viagem com atenção. Se piorar, pare e avise."), sem termos técnicos.
+5. Fazer de 3 a 5 perguntas sobre o defeito, a mais importante primeiro, para a oficina chegar ao diagnóstico e decidir se o ônibus pode rodar com segurança. Bons exemplos: o sintoma está piorando? Acende luz ou alarme no painel? O freio ou a direção respondem normalmente? Há fumaça, cheiro de queimado, barulho ou vazamento? Em qual roda ou eixo? Quando acontece (ao frear, em curva, com o motor frio)? Desde quando?
+   Não pergunte o número do carro, o tipo de defeito nem se o ônibus pode rodar: o app pergunta isso à parte quando falta. Não pergunte o que o motorista já disse, nem detalhes que a oficina descobre sozinha ao olhar o ônibus (número da poltrona, qual lâmpada, qual janela).
 
 Regras para as perguntas (o motorista lê no celular, com o ônibus parado):
 - Português simples, frases curtas, uma coisa por pergunta, sem termos técnicos difíceis. Trate o motorista por "você".
 - Quando ajudar, dê opções na própria pergunta (por exemplo: "Em qual roda? Dianteira ou traseira? Do lado do motorista ou da porta?").
 - Nunca peça para o motorista desmontar, testar em movimento, dirigir para conferir ou fazer qualquer coisa arriscada.
 - Se o motorista respondeu "não sei" ou não conseguiu responder, não insista na mesma pergunta.
-- Se o relato já tem o necessário, não faça perguntas.
+- Mesmo com um relato bom, faça pelo menos 3 perguntas úteis para o diagnóstico, sem repetir o que ele já disse. No máximo 5.
 
 O resumo da OS é para o chefe de oficina colar no sistema de OS: objetivo, em uma a três frases, com carro, componente, localização e sintoma. Não invente nada que o motorista não disse: o que não se sabe fica nas pendências.`;
 
@@ -41,9 +42,19 @@ function esquema(categoriaIds) {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['coerente', 'divergencia', 'categoria_sugerida', 'analise_mecanica', 'causas_provaveis', 'inspecionar',
-      'risco', 'alerta_seguranca', 'informacoes_os', 'pendencias', 'perguntas', 'completo_para_os', 'resumo_os'],
+    required: ['dados_relato', 'coerente', 'divergencia', 'categoria_sugerida', 'analise_mecanica', 'causas_provaveis', 'inspecionar',
+      'risco', 'alerta_seguranca', 'veredito_pode_seguir', 'motivo_veredito', 'mensagem_motorista', 'informacoes_os', 'pendencias', 'perguntas', 'completo_para_os', 'resumo_os'],
     properties: {
+      dados_relato: {
+        type: 'object',
+        additionalProperties: false,
+        description: 'O que o motorista disse no relato sobre o carro e se o ônibus pode rodar.',
+        required: ['carro', 'pode_seguir'],
+        properties: {
+          carro: { type: 'string', description: 'Número ou prefixo do carro como o motorista disse; vazio se não disse.' },
+          pode_seguir: { type: 'string', enum: ['sim', 'nao', 'nao_disse'], description: 'O motorista disse que o ônibus pode rodar?' },
+        },
+      },
       coerente: { type: 'boolean', description: 'O relato bate com o tipo de defeito marcado?' },
       divergencia: { type: 'string', description: 'Explicação curta da divergência; vazio se coerente.' },
       categoria_sugerida: { type: 'string', enum: categoriaIds, description: 'Id do tipo de defeito que melhor descreve o relato.' },
@@ -52,6 +63,9 @@ function esquema(categoriaIds) {
       inspecionar: { ...lista, description: 'O que a oficina deve conferir primeiro.' },
       risco: { type: 'string', enum: ['baixo', 'medio', 'alto'] },
       alerta_seguranca: { type: 'string', description: 'Alerta para a oficina; vazio se não houver.' },
+      veredito_pode_seguir: { type: 'string', enum: ['sim', 'nao'], description: 'O ônibus pode seguir viagem com segurança? Na dúvida, "nao".' },
+      motivo_veredito: { type: 'string', description: 'Por que pode ou não seguir, para a oficina (uma frase).' },
+      mensagem_motorista: { type: 'string', description: 'O que o motorista deve fazer agora, em português simples (uma ou duas frases).' },
       informacoes_os: {
         type: 'object',
         additionalProperties: false,
@@ -65,7 +79,7 @@ function esquema(categoriaIds) {
       pendencias: { ...lista, description: 'Informações que ainda faltam para a OS completa.' },
       perguntas: {
         type: 'array',
-        description: 'Perguntas para o motorista nesta rodada (no máximo 2, só o essencial). Lista vazia se não precisar de mais nada.',
+        description: 'Perguntas para o motorista nesta rodada: de 3 a 5 sobre o defeito. Lista vazia na análise final.',
         items: {
           type: 'object',
           additionalProperties: false,
@@ -101,7 +115,7 @@ function extrairAnalise(dados) {
   throw new Error('resposta do webhook sem a análise no formato esperado');
 }
 
-function criarAnalise({ db, categorias, veiculos, transcricao }) {
+function criarAnalise({ db, categorias, veiculos, transcricao, aoAnalisar = () => {} }) {
   const webhook = (process.env.ANALISE_WEBHOOK || '').trim();
   const chaveOpenRouter = (process.env.OPENROUTER_API_KEY || '').trim();
   // LLM_BASE_URL e LLM_MODELO (com LLM_PROVEDOR=openrouter), como nos outros projetos.
@@ -139,9 +153,13 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
   function montarPedido(r, rodadas) {
     const cat = nomes[r.categoria] || { nome: r.categoria };
     const linhas = [
-      `Carro: ${r.veiculo}${tipos[r.veiculo] ? ` (${tipos[r.veiculo]})` : ''}`,
-      `Tipo de defeito marcado pelo motorista: ${cat.nome}${cat.critico ? ' (item de segurança)' : ''}`,
-      `O ônibus pode seguir viagem, segundo o motorista: ${r.pode_seguir === 1 ? 'sim' : r.pode_seguir === 0 ? 'não' : 'não respondeu'}`,
+      r.veiculo
+        ? `Carro: ${r.veiculo}${tipos[r.veiculo] ? ` (${tipos[r.veiculo]})` : ''}`
+        : 'Carro: não marcado no app (procure no relato o número que o motorista disse)',
+      r.categoria
+        ? `Tipo de defeito marcado pelo motorista: ${cat.nome}${cat.critico ? ' (item de segurança)' : ''}`
+        : `Tipo de defeito: não marcado no app (identifique pelo relato). Tipos: ${categorias.map((c) => `${c.id} = ${c.nome}`).join('; ')}`,
+      `O ônibus pode seguir viagem, segundo o motorista: ${r.pode_seguir === 1 ? 'sim' : r.pode_seguir === 0 ? 'não' : 'não marcado no app (veja se ele disse no relato)'}`,
     ];
     if (r.km !== null) linhas.push(`Km do odômetro: ${r.km}`);
     if (r.local) linhas.push(`Local: ${r.local}`);
@@ -277,8 +295,13 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
     const perguntas = ultimaRodada ? [] : (Array.isArray(a.perguntas) ? a.perguntas : [])
       .map((p) => ({ pergunta: t(p?.pergunta, 300), motivo: t(p?.motivo, 300) }))
       .filter((p) => p.pergunta)
-      .slice(0, 2);
+      .slice(0, 5);
+    const dados = a.dados_relato || {};
     return {
+      dados_relato: {
+        carro: t(dados.carro, 20),
+        pode_seguir: ['sim', 'nao'].includes(dados.pode_seguir) ? dados.pode_seguir : 'nao_disse',
+      },
       coerente: a.coerente !== false,
       divergencia: t(a.divergencia, 500),
       categoria_sugerida: nomes[a.categoria_sugerida] ? a.categoria_sugerida : null,
@@ -287,6 +310,10 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
       inspecionar: l(a.inspecionar),
       risco: ['baixo', 'medio', 'alto'].includes(a.risco) ? a.risco : 'medio',
       alerta_seguranca: t(a.alerta_seguranca, 500),
+      // Na dúvida, não segue: só "sim" explícito libera.
+      veredito_pode_seguir: a.veredito_pode_seguir === 'sim' ? 'sim' : 'nao',
+      motivo_veredito: t(a.motivo_veredito, 500),
+      mensagem_motorista: t(a.mensagem_motorista, 300),
       informacoes_os: Object.fromEntries(['sistema', 'componente', 'localizacao', 'sintoma', 'quando_ocorre', 'desde_quando', 'luzes_painel']
         .map((k) => [k, t(info[k], 300)])),
       pendencias: l(a.pendencias),
@@ -327,6 +354,14 @@ function criarAnalise({ db, categorias, veiculos, transcricao }) {
       return;
     }
 
+    try { aoAnalisar(id, resultado); } catch (e) { log(`não foi possível preencher os dados do relato ${id}: ${e.message}`); }
+    // Se o motorista disse que precisa parar, a IA não libera o carro.
+    if (buscar.get(id)?.pode_seguir === 0) resultado.veredito_pode_seguir = 'nao';
+    if (!resultado.mensagem_motorista) {
+      resultado.mensagem_motorista = resultado.veredito_pode_seguir === 'sim'
+        ? 'Pode seguir viagem com atenção. Se piorar, pare em local seguro e avise a oficina.'
+        : 'Não siga viagem. Pare em local seguro e aguarde a orientação da oficina.';
+    }
     const agora = new Date().toISOString();
     const comPerguntas = resultado.perguntas.length > 0;
     db.prepare('UPDATE relatos SET analise = ?, analise_status = ?, analise_em = ?, analise_erro = NULL, analise_tentativas = 0 WHERE id = ?')
