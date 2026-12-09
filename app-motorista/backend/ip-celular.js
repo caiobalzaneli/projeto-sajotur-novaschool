@@ -13,10 +13,15 @@ function pontuar(ip) {
   return 0;
 }
 
-const candidatos = Object.entries(os.networkInterfaces())
-  .flatMap(([nome, lista]) => (lista || []).map((l) => ({ nome, ...l })))
-  .filter((l) => l.family === 'IPv4' && !l.internal && !l.address.startsWith('169.254.'))
-  .map((l) => ({ ip: l.address, nota: pontuar(l.address) + (VIRTUAL.test(l.nome) ? -10 : 0) }))
-  .sort((x, y) => y.nota - x.nota);
+function escolherIps(interfaces = os.networkInterfaces()) {
+  return Object.entries(interfaces)
+    .flatMap(([nome, lista]) => (lista || []).map((l) => ({ nome, ...l })))
+    .filter((l) => l.family === 'IPv4' && !l.internal && !l.address.startsWith('169.254.'))
+    .map((l) => ({ ip: l.address, nota: pontuar(l.address) + (VIRTUAL.test(l.nome) ? -10 : 0) }))
+    .sort((x, y) => y.nota - x.nota)
+    .map((c) => c.ip);
+}
 
-for (const c of candidatos) console.log(c.ip);
+if (require.main === module) for (const ip of escolherIps()) console.log(ip);
+
+module.exports = { escolherIps };

@@ -151,7 +151,7 @@ echo  Robo do Auto.Sky: ligado. No painel, use "Abrir Auto.Sky do robo" para faz
 rem 4. Endereco para os celulares
 set "PORTA=%PORT%"
 if not defined PORTA set "PORTA=3000"
-if not defined IP_CELULAR for /f "delims=" %%i in ('node ip-celular.js') do if not defined IP_CELULAR set "IP_CELULAR=%%i"
+if not defined IP_CELULAR for /f "delims=" %%i in ('node backend\ip-celular.js') do if not defined IP_CELULAR set "IP_CELULAR=%%i"
 echo.
 if not defined IP_CELULAR goto :sem_rede
 set "ENDERECO_CELULAR=https://%IP_CELULAR%:%PORTA%"
@@ -196,7 +196,7 @@ echo.
 
 rem 5. Abre o painel no navegador e inicia o servidor
 start "" powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep 2; Start-Process 'http://localhost:%PORTA%/painel'"
-node --disable-warning=ExperimentalWarning server.js
+node --disable-warning=ExperimentalWarning backend\server.js
 
 echo.
 echo  O servidor parou.

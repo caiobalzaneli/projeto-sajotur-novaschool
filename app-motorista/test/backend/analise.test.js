@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const CHAVE = { 'X-Chave-Motorista': 'c'.repeat(64) }; // chave do aparelho do motorista nos testes
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relatos-ia-'));
 process.env.DATA_DIR = dir;
@@ -82,7 +83,7 @@ let cookie;
 before(async () => {
   await new Promise((ok) => api.listen(0, '127.0.0.1', ok));
   process.env.ANALISE_WEBHOOK = `http://127.0.0.1:${api.address().port}/webhook/relato`;
-  const { iniciar } = require('../server');
+  const { iniciar } = require('../../backend/server');
   servidor = await iniciar(0);
   base = `http://localhost:${servidor.address().port}`;
   const login = await post('/api/painel/login', { pin: '4321' });
@@ -95,7 +96,7 @@ after(() => {
 });
 
 function post(caminho, corpo) {
-  return fetch(base + caminho, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  return fetch(base + caminho, { method: 'POST', headers: { 'Content-Type': 'application/json', ...CHAVE }, body: JSON.stringify(corpo) });
 }
 
 async function esperar(fn, mensagem) {
@@ -108,7 +109,7 @@ async function esperar(fn, mensagem) {
 }
 
 const perguntasDe = (id, matricula = '1020') =>
-  fetch(`${base}/api/relatos/${id}/perguntas?matricula=${matricula}`).then((r) => r.json());
+  fetch(`${base}/api/relatos/${id}/perguntas?matricula=${matricula}`, { headers: CHAVE }).then((r) => r.json());
 const doPainel = async (id) =>
   (await (await fetch(base + '/api/painel/relatos', { headers: { cookie } })).json()).find((r) => r.id === id);
 
@@ -147,10 +148,10 @@ test('analisa depois da transcrição e pergunta o que falta ao motorista', asyn
   assert.doesNotMatch(JSON.stringify(enviado.corpo), /Fulano|1020|audio-falso|YXVkaW8tZmFsc28/);
 
   // Outro motorista não vê as perguntas
-  assert.equal((await fetch(`${base}/api/relatos/${ID}/perguntas?matricula=9999`)).status, 404);
+  assert.equal((await fetch(`${base}/api/relatos/${ID}/perguntas?matricula=9999`, { headers: CHAVE })).status, 404);
 
   // "Meus relatos" avisa que há pergunta
-  const meus = await (await fetch(`${base}/api/relatos?matricula=1020`)).json();
+  const meus = await (await fetch(`${base}/api/relatos?matricula=1020`, { headers: CHAVE })).json();
   assert.equal(meus[0].perguntasPendentes, true);
 
   // Painel mostra a análise e as perguntas
@@ -225,7 +226,7 @@ test('n8n com erro: registra, o relato segue e o painel pode pedir de novo', asy
 });
 
 test('lê a análise nos formatos que o n8n costuma devolver', () => {
-  const { extrairAnalise } = require('../analise');
+  const { extrairAnalise } = require('../../backend/analise');
   const a = { perguntas: [], resumo_os: 'ok' };
   assert.deepEqual(extrairAnalise(JSON.stringify(a)), a);
   assert.deepEqual(extrairAnalise([{ json: a }]), a);

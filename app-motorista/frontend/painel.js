@@ -1,5 +1,6 @@
-'use strict';
 // Painel da oficina: recebe os relatos, mostra a análise da IA e a sugestão de "defeito simples" (D3) e registra a OS aberta no Auto.Sky.
+
+import { dataHoraCompleta as dataHora, duracao } from './js/util.js';
 
 const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
 
@@ -15,17 +16,6 @@ const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
 let categorias = {};
 let tiposVeiculo = {};
 let autosky = { ligado: false, areas: [] }; // lançamento da OS pelo robô (vem nos indicadores)
-
-function dataHora(iso) {
-  return iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
-}
-
-function duracao(minutos) {
-  if (minutos === null || minutos === undefined) return '—';
-  if (minutos < 60) return `${Math.round(minutos)} min`;
-  if (minutos < 48 * 60) return `${(minutos / 60).toFixed(1).replace('.', ',')} h`;
-  return `${(minutos / 1440).toFixed(1).replace('.', ',')} dias`;
-}
 
 async function api(caminho, opcoes = {}) {
   const resp = await fetch(caminho, {

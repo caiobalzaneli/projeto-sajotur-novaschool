@@ -1,5 +1,9 @@
-'use strict';
 // App do motorista: captura o relato (áudio, texto, foto) e guarda no celular até conseguir enviar.
+// A lógica sem tela fica em js/util.js (testada no Node); aqui ficam a tela, a fila e a conversa.
+import {
+  novoId, dataHora, normalizarFrota, acharCarro as acharNaFrota, tituloRelato as tituloCom, faltando, juntarFrases,
+  textoOrientacao, chaveDoAparelho, cabecalhosMotorista,
+} from './js/util.js';
 
 const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
 
@@ -25,14 +29,8 @@ let config = JSON.parse(localStorage.getItem('config') || 'null') || { categoria
 let perfil = JSON.parse(localStorage.getItem('perfil') || 'null');
 
 // ---------- Utilidades ----------
-function novoId() {
-  if (crypto.randomUUID) return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
+const CHAVE = chaveDoAparelho(localStorage);
+const comChave = (extra) => cabecalhosMotorista(CHAVE, extra);
 
 function blobParaBase64(blob) {
   return new Promise((resolve, reject) => {
@@ -43,31 +41,14 @@ function blobParaBase64(blob) {
   });
 }
 
-function dataHora(iso) {
-  return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-}
-
-// Lista da frota (aceita o formato antigo, só com prefixos).
-function frota() {
-  return (config.veiculos || []).map((v) => (typeof v === 'string' ? { prefixo: v, tipo: '' } : v));
-}
-
-// Acha o carro na frota mesmo se o motorista digitar sem os zeros à esquerda ("94" -> "094").
-function acharCarro(digitado) {
-  const t = digitado.trim().toUpperCase();
-  const lista = frota();
-  return lista.find((v) => v.prefixo.toUpperCase() === t)
-    || (/^\d+$/.test(t) ? lista.find((v) => /^\d+$/.test(v.prefixo) && Number(v.prefixo) === Number(t)) : undefined);
-}
+const frota = () => normalizarFrota(config.veiculos);
+const acharCarro = (digitado) => acharNaFrota(frota(), digitado);
 
 function nomeCategoria(id) {
   return (config.categorias.find((c) => c.id === id) || {}).nome || id;
 }
 
-// Relato enviado só com o áudio pode ainda estar sem carro ou sem tipo de defeito.
-function tituloRelato(l) {
-  return `Carro ${l.veiculo || 'a confirmar'} · ${l.categoria ? nomeCategoria(l.categoria) : 'defeito a confirmar'}`;
-}
+const tituloRelato = (l) => tituloCom(l, nomeCategoria);
 
 // ---------- Fila local (IndexedDB) ----------
 const fila = {
@@ -150,7 +131,7 @@ async function enviarFila() {
       if (item.foto) corpo.foto = { mime: item.foto.type, data: await blobParaBase64(item.foto) };
       const resp = await fetch('/api/relatos', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: comChave({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(corpo),
       });
       if (resp.ok) {
@@ -274,7 +255,7 @@ const voz = {
 async function atualizarPerguntasPendentes(lista) {
   if (!perfil) return;
   try {
-    const relatos = lista || await (await fetch(`/api/relatos?matricula=${encodeURIComponent(perfil.matricula)}`)).json();
+    const relatos = lista || await (await fetch(`/api/relatos?matricula=${encodeURIComponent(perfil.matricula)}`, { headers: comChave() })).json();
     const n = relatos.filter((r) => r.perguntasPendentes).length;
     const el = $('#com-perguntas');
     el.hidden = n === 0;
@@ -289,7 +270,7 @@ async function mostrarMeus() {
   let remotos = [];
   if (navigator.onLine) {
     try {
-      const resp = await fetch(`/api/relatos?matricula=${encodeURIComponent(perfil.matricula)}`);
+      const resp = await fetch(`/api/relatos?matricula=${encodeURIComponent(perfil.matricula)}`, { headers: comChave() });
       if (resp.ok) remotos = await resp.json();
     } catch { /* sem rede */ }
     atualizarPerguntasPendentes(remotos);
@@ -564,11 +545,6 @@ function novaConversa() {
   perguntarRelato();
 }
 
-// O que ainda falta entre carro, tipo de defeito e "pode rodar".
-function faltando(d) {
-  return ['veiculo', 'categoria', 'podeSeguir'].filter((k) => d[k] === null || d[k] === undefined || d[k] === '');
-}
-
 // Perguntas com botão, só para o que o motorista não disse no áudio (ou para corrigir). Cada uma chama `depois`.
 function perguntarCarro(depois) {
   chat.bot('Qual é o carro? Digite o prefixo.');
@@ -746,17 +722,13 @@ async function enviarRelatoDaConversa() {
 async function enviarDados(id, dados) {
   try {
     const resp = await fetch(`/api/relatos/${id}/dados`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: comChave({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ matricula: perfil.matricula, ...dados }),
     });
     return resp.ok;
   } catch {
     return false;
   }
-}
-
-function juntarFrases(itens) {
-  return itens.length > 1 ? `${itens.slice(0, -1).join(', ')} e ${itens.at(-1)}` : itens[0];
 }
 
 // Mostra o que a IA entendeu do áudio, pede confirmação e pergunta o que faltou.
@@ -799,7 +771,7 @@ function conferirDados(relato, info, depois) {
 // ---------- Perguntas da oficina ----------
 // Depois do envio, a IA confere o relato e faz de 3 a 5 perguntas sobre o defeito.
 async function buscarPerguntas(id) {
-  const resp = await fetch(`/api/relatos/${id}/perguntas?matricula=${encodeURIComponent(perfil.matricula)}`);
+  const resp = await fetch(`/api/relatos/${id}/perguntas?matricula=${encodeURIComponent(perfil.matricula)}`, { headers: comChave() });
   if (!resp.ok) throw new Error(`Erro ${resp.status}`);
   return resp.json();
 }
@@ -838,10 +810,7 @@ async function acompanharConferencia(relato, { conferirDados: conferir = false }
 
 // A IA diz ao motorista se o ônibus pode seguir viagem ou não, em destaque. A oficina confirma depois.
 function mostrarOrientacao(o) {
-  // Tira o começo repetido da mensagem da IA ("Não siga viagem. Não siga viagem...").
-  const resto = o.mensagem.replace(/^(pelo que você contou,\s*)?(não siga viagem|pode seguir viagem)[.!:,]?\s*/i, '');
-  chat.bot(`${o.podeSeguir ? '✅ Pode seguir viagem.' : '🛑 Não siga viagem.'} ${resto}`.trim(),
-    { classe: o.podeSeguir ? 'orientacao segue' : 'orientacao para' });
+  chat.bot(textoOrientacao(o), { classe: o.podeSeguir ? 'orientacao segue' : 'orientacao para' });
   chat.sistema('Orientação automática pelo que você contou. A oficina confirma.');
 }
 
@@ -882,7 +851,7 @@ async function enviarRespostasDaConversa(relato, numero, respostas) {
       }))),
     };
     const resp = await fetch(`/api/relatos/${relato.id}/respostas`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+      method: 'POST', headers: comChave({ 'Content-Type': 'application/json' }), body: JSON.stringify(corpo),
     });
     const dados = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(dados.erro || `erro ${resp.status}`);
@@ -918,6 +887,7 @@ async function responderPeloChat(l) {
 function prepararVoz() {
   if (!voz.suportada) { $('#btn-voz').hidden = true; return; }
   voz.carregar();
+  $('#btn-voz').hidden = !voz.disponivel();
   speechSynthesis.addEventListener?.('voiceschanged', () => { voz.carregar(); $('#btn-voz').hidden = !voz.disponivel(); });
   const botao = $('#btn-voz');
   const mostrar = () => {
