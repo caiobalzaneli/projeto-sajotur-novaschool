@@ -1,7 +1,7 @@
 # Ficha do Projeto de Transformação — Entrada para Governança e Business Case
 
 **Projeto:** Manutenção preditiva e cadeia digital da OS · Sajotur
-**Equipe X, turma 2** · Curso Executivo Internacional em Dados e IA no Transporte (Nova SBE · ITL / SEST SENAT)
+**Equipe 5, turma 2** · Curso Executivo Internacional em Dados e IA no Transporte (Nova SBE · ITL / SEST SENAT)
 **Versão:** 08/12/2026 · Trabalho escrito: 29/01/2027 · Pitch: 26/02/2027 (Lisboa)
 **Dono do processo no piloto:** Caio Balzoneli, chefe de manutenção · **PMO:** Ives Ribeiro
 
