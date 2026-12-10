@@ -1,4 +1,5 @@
 'use strict';
+process.env.DISABLE_AUTOSTART = '1'; // o teste liga o servidor pela função iniciar()
 // Análise direto pela API do OpenRouter (sem n8n), com o OpenRouter simulado.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');

@@ -214,6 +214,7 @@ Variáveis opcionais:
 | `AUTOSKY` | `off` desliga o robô do Auto.Sky | ligado se houver `config/autosky.json` |
 | `AUTOSKY_VISAO_URL` | Outro endereço para a leitura da tela (a demonstração usa a do simulador). A chave do OpenRouter não é enviada para esse endereço | — |
 | `AUTOSKY_CONFIG`, `AUTOSKY_PERFIL` | Outro arquivo de configuração e outra pasta de perfil do navegador do robô | `config/autosky.json`, `autosky-perfil/` |
+| `DISABLE_AUTOSTART` | `1`: carregar o `backend/server.js` não liga o servidor (usado nos testes). Sem ela, o servidor sobe também quando outro arquivo o carrega, como no deploy da Hostinger | — |
 
 Testes e cobertura (o processo de trabalho está em `CLAUDE.md` na raiz do repositório: sempre com TDD, cobertura mínima de 90%):
 

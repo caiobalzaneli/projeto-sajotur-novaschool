@@ -104,7 +104,8 @@ async function painelSimulado({ indicadores = INDICADORES } = {}) {
   return { page, chamadas, estado };
 }
 
-const cartao = (page, n) => page.locator('article.relato', { hasText: `Relato ${n}` });
+// Procura pela descrição exata: "relato 10/12" (a data no cartão) também contém "Relato 1" sem diferenciar maiúsculas.
+const cartao = (page, n) => page.locator('article.relato', { has: page.locator('.descricao', { hasText: new RegExp(`^Relato ${n}$`) }) });
 
 test('painel mostra análise, veredito, perguntas, áudios e situação do robô', async () => {
   const { page } = await painelSimulado();
