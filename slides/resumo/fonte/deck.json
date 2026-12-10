@@ -1,0 +1,9 @@
+{"v":5,"createdOnFiles":{"v":1,"at":"2026-12-10T18:30:00Z"},"lists":"css","format":{"v":1,"shared":["project/deck.css"]},
+"title":"Manutenção preditiva e cadeia digital da OS · Resumo",
+"order":["asis-tobe","pronto","valor","controle","pessoas","pedido"],
+"cover":"asis-tobe",
+"sections":{"s1":{"description":"De onde partimos e aonde vamos","start":"asis-tobe"},"s2":{"description":"O que já funciona, quanto vale e como controlamos","start":"pronto"},"s3":{"description":"As pessoas e a decisão pedida","start":"pessoas"}},
+"faces":{
+"space-grotesk":{"family":"Space Grotesk","href":"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap"},
+"inter":{"family":"Inter","href":"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap"}},
+"designSystems":[]}
