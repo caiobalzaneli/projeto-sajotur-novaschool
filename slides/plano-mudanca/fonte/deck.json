@@ -1,0 +1,9 @@
+{"v":5,"createdOnFiles":{"v":1,"at":"2026-12-10T17:30:00Z"},"lists":"css","format":{"v":1,"shared":["project/deck.css"]},
+"title":"Plano de mudança · App de OS e cotador de peças",
+"order":["capa","diagnostico","plano","noventa","pedido"],
+"cover":"capa",
+"sections":{"s1":{"description":"A mudança e o diagnóstico D × M × P > C","start":"capa"},"s2":{"description":"Plano por grupo, 90 dias e o que pedimos","start":"plano"}},
+"faces":{
+"space-grotesk":{"family":"Space Grotesk","href":"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap"},
+"inter":{"family":"Inter","href":"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap"}},
+"designSystems":[]}
