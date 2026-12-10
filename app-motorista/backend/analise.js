@@ -150,7 +150,7 @@ function criarAnalise({ db, categorias, veiculos, transcricao, aoAnalisar = () =
   }
 
   // O texto que vai para a IA: só o necessário para entender o defeito.
-  function montarPedido(r, rodadas) {
+  async function montarPedido(r, rodadas) {
     const cat = nomes[r.categoria] || { nome: r.categoria };
     const linhas = [
       r.veiculo
@@ -177,7 +177,7 @@ function criarAnalise({ db, categorias, veiculos, transcricao, aoAnalisar = () =
       for (const x of respondidas) {
         const perguntas = JSON.parse(x.perguntas);
         const respostas = JSON.parse(x.respostas || '[]');
-        const falas = Object.fromEntries(audiosDe.all(x.id).map((a) => [a.indice, a]));
+        const falas = Object.fromEntries((await audiosDe.all(x.id)).map((a) => [a.indice, a]));
         perguntas.forEach((p, i) => {
           linhas.push(`- Pergunta: ${p.pergunta}`);
           if (respostas[i]) linhas.push(`  Resposta escrita: ${respostas[i]}`);
@@ -324,20 +324,20 @@ function criarAnalise({ db, categorias, veiculos, transcricao, aoAnalisar = () =
   }
 
   // Espera a transcrição do áudio (do relato ou da última resposta) antes de analisar.
-  function esperandoAudio(r, rodadas) {
+  async function esperandoAudio(r, rodadas) {
     if (!transcricao.vaiTranscrever()) return false;
     const ultima = rodadas.filter((x) => x.respondido_em).at(-1);
     if (r.audio && r.transcricao_status === 'pendente') return true;
     if (!ultima) return false;
     if (ultima.audio && ultima.transcricao_status === 'pendente') return true;
-    return audiosDe.all(ultima.id).some((a) => a.transcricao_status === 'pendente');
+    return (await audiosDe.all(ultima.id)).some((a) => a.transcricao_status === 'pendente');
   }
 
   async function analisar(id) {
-    const r = buscar.get(id);
+    const r = await buscar.get(id);
     if (!r || !['pendente', 'erro'].includes(r.analise_status)) return;
-    const rodadas = rodadasDe.all(id);
-    if (esperandoAudio(r, rodadas)) return; // a transcrição chama de novo quando terminar
+    const rodadas = await rodadasDe.all(id);
+    if (await esperandoAudio(r, rodadas)) return; // a transcrição chama de novo quando terminar
     if (desligada) return;
 
     const respondidas = rodadas.filter((x) => x.respondido_em).length;
@@ -345,18 +345,18 @@ function criarAnalise({ db, categorias, veiculos, transcricao, aoAnalisar = () =
     let resultado;
     try {
       const extra = { relato_id: id, carro: r.veiculo, categoria: r.categoria, rodada: respondidas + 1, max_rodadas: maxRodadas, ultima_rodada: ultimaRodada };
-      resultado = limpar(await chamarIA(montarPedido(r, rodadas), extra), ultimaRodada);
+      resultado = limpar(await chamarIA(await montarPedido(r, rodadas), extra), ultimaRodada);
       situacao = 'ativa';
     } catch (e) {
-      db.prepare('UPDATE relatos SET analise_status = ?, analise_erro = ?, analise_tentativas = analise_tentativas + 1 WHERE id = ?')
+      await db.prepare('UPDATE relatos SET analise_status = ?, analise_erro = ?, analise_tentativas = analise_tentativas + 1 WHERE id = ?')
         .run('erro', String(e.message || e).slice(0, 300), id);
       log(`não foi possível analisar o relato ${id}: ${e.message || e}`);
       return;
     }
 
-    try { aoAnalisar(id, resultado); } catch (e) { log(`não foi possível preencher os dados do relato ${id}: ${e.message}`); }
+    try { await aoAnalisar(id, resultado); } catch (e) { log(`não foi possível preencher os dados do relato ${id}: ${e.message}`); }
     // Se o motorista disse que precisa parar, a IA não libera o carro.
-    if (buscar.get(id)?.pode_seguir === 0) resultado.veredito_pode_seguir = 'nao';
+    if ((await buscar.get(id))?.pode_seguir === 0) resultado.veredito_pode_seguir = 'nao';
     if (!resultado.mensagem_motorista) {
       resultado.mensagem_motorista = resultado.veredito_pode_seguir === 'sim'
         ? 'Pode seguir viagem com atenção. Se piorar, pare em local seguro e avise a oficina.'
@@ -364,10 +364,10 @@ function criarAnalise({ db, categorias, veiculos, transcricao, aoAnalisar = () =
     }
     const agora = new Date().toISOString();
     const comPerguntas = resultado.perguntas.length > 0;
-    db.prepare('UPDATE relatos SET analise = ?, analise_status = ?, analise_em = ?, analise_erro = NULL, analise_tentativas = 0 WHERE id = ?')
+    await db.prepare('UPDATE relatos SET analise = ?, analise_status = ?, analise_em = ?, analise_erro = NULL, analise_tentativas = 0 WHERE id = ?')
       .run(JSON.stringify(resultado), comPerguntas ? 'perguntas' : 'completa', agora, id);
     if (comPerguntas) {
-      db.prepare('INSERT INTO rodadas (relato_id, numero, perguntas, criado_em) VALUES (?, ?, ?, ?)')
+      await db.prepare('INSERT INTO rodadas (relato_id, numero, perguntas, criado_em) VALUES (?, ?, ?, ?)')
         .run(id, respondidas + 1, JSON.stringify(resultado.perguntas), agora);
     }
     log(`relato ${id}: ${comPerguntas ? `${resultado.perguntas.length} pergunta(s) para o motorista` : 'análise completa'}.`);
@@ -390,10 +390,10 @@ function criarAnalise({ db, categorias, veiculos, transcricao, aoAnalisar = () =
 
   // Relatos que ficaram sem análise (servidor reiniciado, sem internet, transcrição que parou): tenta de novo.
   // Só os recentes e ainda abertos, para não gastar com relatos antigos.
-  function revisar() {
+  async function revisar() {
     if (desligada) return;
     const limite = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
-    const lista = db.prepare(
+    const lista = await db.prepare(
       `SELECT id FROM relatos WHERE status IN ('novo', 'em_analise') AND recebido_em >= ?
        AND (analise_status = 'pendente' OR (analise_status = 'erro' AND analise_tentativas < 5))`
     ).all(limite);
@@ -407,17 +407,18 @@ function criarAnalise({ db, categorias, veiculos, transcricao, aoAnalisar = () =
     iniciar() {
       if (desligada) return log('desligada: coloque a chave do OpenRouter (OPENROUTER_API_KEY) ou o webhook do n8n (ANALISE_WEBHOOK) para analisar os relatos.');
       log(`ativa (${via === 'n8n' ? 'webhook do n8n' : `OpenRouter, modelo ${modelo}`}, até ${maxRodadas} rodadas de perguntas).`);
-      revisar();
-      relogio = setInterval(revisar, 2 * 60 * 1000);
+      const revisarComAviso = () => revisar().catch((e) => log(`não foi possível revisar os relatos pendentes: ${e.message}`));
+      revisarComAviso();
+      relogio = setInterval(revisarComAviso, 2 * 60 * 1000);
       relogio.unref();
     },
     parar() {
       clearInterval(relogio);
     },
     // Pede análise (relato novo, áudio transcrito, motorista respondeu).
-    pedir(id) {
+    async pedir(id) {
       if (desligada) return;
-      marcarStatus.run('pendente', id);
+      await marcarStatus.run('pendente', id);
       enfileirar(id);
     },
     // Chamado quando a transcrição termina ou fica indisponível: retoma quem estava esperando o áudio.

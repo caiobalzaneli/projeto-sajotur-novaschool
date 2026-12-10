@@ -92,19 +92,14 @@ function criarAutosky({
   const printsDir = path.join(mediaDir, 'os');
   fs.mkdirSync(printsDir, { recursive: true });
 
-  const colunas = new Set(db.prepare('PRAGMA table_info(relatos)').all().map((c) => c.name));
-  for (const [nome, tipo] of [
-    ['os_lancamento', 'TEXT'], ['os_lancamento_status', 'TEXT'], ['os_lancamento_erro', 'TEXT'],
-    ['os_lancamento_prints', 'TEXT'], ['os_lancamento_numero', 'TEXT'], ['os_aprovado_em', 'TEXT'], ['os_lancado_em', 'TEXT'],
-  ]) if (!colunas.has(nome)) db.exec(`ALTER TABLE relatos ADD COLUMN ${nome} ${tipo}`);
-
+  // As colunas do lançamento (os_lancamento*) ficam no esquema de banco.js.
   const marcar = db.prepare(`UPDATE relatos SET os_lancamento_status = ?, os_lancamento_erro = ?, os_lancamento_prints = ?,
     os_lancamento_numero = COALESCE(?, os_lancamento_numero), atualizado_em = ? WHERE id = ?`);
 
   // Lançamento interrompido no meio (servidor fechado): pode ter ficado uma OS na tela. Uma pessoa confere.
-  db.prepare(`UPDATE relatos SET os_lancamento_status = 'erro',
+  const marcarInterrompidos = db.prepare(`UPDATE relatos SET os_lancamento_status = 'erro',
     os_lancamento_erro = 'O servidor foi fechado no meio do lançamento. Confira no Auto.Sky se a OS foi criada antes de tentar de novo.'
-    WHERE os_lancamento_status = 'lancando'`).run();
+    WHERE os_lancamento_status = 'lancando'`);
 
   let ocupado = false;
   let situacao = ligado ? 'pronto' : 'desligado';
@@ -147,7 +142,7 @@ function criarAutosky({
   }
 
   async function lancar(id) {
-    const r = db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
+    const r = await db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
     if (!r || r.os_lancamento_status !== 'fila') return;
     const aprovado = JSON.parse(r.os_lancamento || '{}');
     const area = cfg.areas.find((x) => x.nome === aprovado.area);
@@ -160,14 +155,14 @@ function criarAutosky({
       reclamacao: aprovado.reclamacao,
       observacoes: aprovado.observacoes,
     };
-    marcar.run('lancando', null, null, null, new Date().toISOString(), id);
+    await marcar.run('lancando', null, null, null, new Date().toISOString(), id);
     log(`lançando a OS do relato ${id} (carro ${r.veiculo})...`);
     try {
       const pagina = await abrir();
       const res = await robo.preencherOS({ pagina, lerTela: leitor, dados, cfg, salvarPrint: salvarPrint(id), log });
       const agora = new Date().toISOString();
       if (res.gravada && res.numero) {
-        db.prepare(`UPDATE relatos SET os_lancamento_status = 'lancada', os_lancamento_erro = NULL, os_lancamento_prints = ?,
+        await db.prepare(`UPDATE relatos SET os_lancamento_status = 'lancada', os_lancamento_erro = NULL, os_lancamento_prints = ?,
           os_lancamento_numero = ?, os_lancado_em = ?, status = 'os_aberta', numero_os = ?, os_aberta_em = COALESCE(os_aberta_em, ?),
           atualizado_em = ? WHERE id = ?`).run(JSON.stringify(res.prints), res.numero, agora, res.numero, agora, agora, id);
         log(`OS ${res.numero} gravada (relato ${id}).`);
@@ -175,14 +170,14 @@ function criarAutosky({
         const aviso = res.aviso || (res.gravada
           ? 'O robô apertou Gravar, mas não conseguiu ler o número da OS. Confira no Auto.Sky e digite o número.'
           : 'OS preenchida na tela do Auto.Sky. Confira os campos e aperte Gravar lá; depois confirme aqui o número da OS.');
-        marcar.run('conferir', aviso, JSON.stringify(res.prints), res.numero || null, agora, id);
+        await marcar.run('conferir', aviso, JSON.stringify(res.prints), res.numero || null, agora, id);
       }
       situacao = 'pronto';
       ultimoErro = '';
     } catch (e) {
       ultimoErro = e.message;
       situacao = e.codigo === 'sem_playwright' ? 'sem_playwright' : 'pronto';
-      marcar.run('erro', e.message, JSON.stringify(e.prints || []), null, new Date().toISOString(), id);
+      await marcar.run('erro', e.message, JSON.stringify(e.prints || []), null, new Date().toISOString(), id);
       log(`não foi possível lançar a OS do relato ${id}: ${e.message}`);
     }
   }
@@ -192,7 +187,7 @@ function criarAutosky({
     ocupado = true;
     try {
       for (;;) {
-        const proximo = db.prepare("SELECT id FROM relatos WHERE os_lancamento_status = 'fila' ORDER BY os_aprovado_em LIMIT 1").get();
+        const proximo = await db.prepare("SELECT id FROM relatos WHERE os_lancamento_status = 'fila' ORDER BY os_aprovado_em LIMIT 1").get();
         if (!proximo) break;
         await lancar(proximo.id);
       }
@@ -209,7 +204,7 @@ function criarAutosky({
     ligado,
     situacao: () => situacao,
     // Para o painel: se está ligado, as áreas e o modo (conferir antes de gravar ou gravar sozinho).
-    info: () => ({
+    info: async () => ({
       ligado,
       situacao,
       erroConfig,
@@ -217,13 +212,13 @@ function criarAutosky({
       gravaSozinho: Boolean(cfg?.gravar),
       leTela: Boolean(leitor),
       areas: cfg ? cfg.areas.map((a) => a.nome) : [],
-      fila: db.prepare("SELECT COUNT(*) AS n FROM relatos WHERE os_lancamento_status IN ('fila', 'lancando')").get().n,
+      fila: (await db.prepare("SELECT COUNT(*) AS n FROM relatos WHERE os_lancamento_status IN ('fila', 'lancando')").get()).n,
     }),
     rascunho,
     // Aprovação no painel: confere os dados e põe na fila.
-    aprovar(id, corpo) {
+    async aprovar(id, corpo) {
       if (!ligado) throw erro(erroConfig || 'Lançamento no Auto.Sky desligado: falta o arquivo config/autosky.json.', 503);
-      const r = db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
+      const r = await db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
       if (!r) throw erro('Relato não encontrado', 404);
       if (!r.veiculo) throw erro('O relato ainda não tem o número do carro: confirme com o motorista antes de lançar');
       if (['fila', 'lancando'].includes(r.os_lancamento_status)) throw erro('Este relato já está sendo lançado no Auto.Sky', 409);
@@ -235,32 +230,32 @@ function criarAutosky({
       if (!robo.textoDigitavel(reclamacao)) throw erro('Escreva a Reclamação');
       const observacoes = String(corpo.observacoes || '').trim().slice(0, 2000);
       const agora = new Date().toISOString();
-      db.prepare(`UPDATE relatos SET os_lancamento = ?, os_lancamento_status = 'fila', os_lancamento_erro = NULL,
+      await db.prepare(`UPDATE relatos SET os_lancamento = ?, os_lancamento_status = 'fila', os_lancamento_erro = NULL,
         os_lancamento_prints = NULL, os_lancamento_numero = NULL, os_aprovado_em = ?, atualizado_em = ? WHERE id = ?`)
         .run(JSON.stringify({ area, reclamacao, observacoes }), agora, agora, id);
       setImmediate(() => processarFila().catch((e) => log(`erro na fila: ${e.message}`)));
       return { ok: true };
     },
     // A pessoa conferiu e gravou no Auto.Sky: registra o número da OS.
-    confirmar(id, numero) {
-      const r = db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
+    async confirmar(id, numero) {
+      const r = await db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
       if (!r) throw erro('Relato não encontrado', 404);
       if (!['conferir', 'erro'].includes(r.os_lancamento_status)) throw erro('Este relato não está esperando conferência', 409);
       const n = String(numero || '').trim().slice(0, 30);
       if (!n) throw erro('Informe o número da OS no Auto.Sky');
       const agora = new Date().toISOString();
-      db.prepare(`UPDATE relatos SET os_lancamento_status = 'lancada', os_lancamento_erro = NULL, os_lancamento_numero = ?, os_lancado_em = ?,
+      await db.prepare(`UPDATE relatos SET os_lancamento_status = 'lancada', os_lancamento_erro = NULL, os_lancamento_numero = ?, os_lancado_em = ?,
         status = 'os_aberta', numero_os = ?, os_aberta_em = COALESCE(os_aberta_em, ?), atualizado_em = ? WHERE id = ?`)
         .run(n, agora, n, agora, agora, id);
       return { ok: true };
     },
     // Desiste do lançamento pelo robô (a OS não foi gravada, ou será registrada à mão).
-    cancelar(id) {
-      const r = db.prepare('SELECT os_lancamento_status FROM relatos WHERE id = ?').get(id);
+    async cancelar(id) {
+      const r = await db.prepare('SELECT os_lancamento_status FROM relatos WHERE id = ?').get(id);
       if (!r) throw erro('Relato não encontrado', 404);
       if (r.os_lancamento_status === 'lancando') throw erro('O robô está preenchendo esta OS agora. Espere terminar.', 409);
       if (r.os_lancamento_status === 'lancada') throw erro('Esta OS já foi lançada', 409);
-      db.prepare(`UPDATE relatos SET os_lancamento_status = NULL, os_lancamento_erro = NULL, atualizado_em = ? WHERE id = ?`)
+      await db.prepare(`UPDATE relatos SET os_lancamento_status = NULL, os_lancamento_erro = NULL, atualizado_em = ? WHERE id = ?`)
         .run(new Date().toISOString(), id);
       return { ok: true };
     },
@@ -276,7 +271,8 @@ function criarAutosky({
       }
       return { ok: true };
     },
-    iniciar() {
+    async iniciar() {
+      await marcarInterrompidos.run();
       if (!ligado) return log(erroConfig ? `desligado: ${erroConfig}` : 'desligado (sem config/autosky.json). O nº da OS é registrado à mão no painel.');
       log(`ligado: ${cfg.gravar ? 'grava a OS sozinho' : 'preenche a OS e para antes do Gravar, para uma pessoa conferir'}${leitor ? `; confere a tela pela IA (${urlVisao ? `leitura em ${urlVisao}` : modeloVisao})` : '; sem leitura da tela (AUTOSKY_VISAO=off ou sem chave do OpenRouter)'}.`);
       setImmediate(() => processarFila().catch((e) => log(`erro na fila: ${e.message}`)));

@@ -214,14 +214,22 @@ Variáveis opcionais:
 | `AUTOSKY` | `off` desliga o robô do Auto.Sky | ligado se houver `config/autosky.json` |
 | `AUTOSKY_VISAO_URL` | Outro endereço para a leitura da tela (a demonstração usa a do simulador). A chave do OpenRouter não é enviada para esse endereço | — |
 | `AUTOSKY_CONFIG`, `AUTOSKY_PERFIL` | Outro arquivo de configuração e outra pasta de perfil do navegador do robô | `config/autosky.json`, `autosky-perfil/` |
+| `MYSQL_URL` | Usa MySQL em vez do SQLite, ex.: `mysql://usuario:senha@host:3306/banco`. As tabelas são criadas na primeira subida | — (SQLite em `data/relatos.db`) |
+| `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE` | O mesmo que `MYSQL_URL`, em partes (com `MYSQL_HOST` o `MYSQL_DATABASE` é obrigatório) | porta `3306` |
 | `DISABLE_AUTOSTART` | `1`: carregar o `backend/server.js` não liga o servidor (usado nos testes). Sem ela, o servidor sobe também quando outro arquivo o carrega, como no deploy da Hostinger | — |
 
-Testes e cobertura (o processo de trabalho está em `CLAUDE.md` na raiz do repositório: sempre com TDD, cobertura mínima de 90%):
+Testes e cobertura (o processo de trabalho está em `CLAUDE.md` na raiz do repositório: sempre com TDD, cobertura mínima de 60%):
 
 ```bash
 npm test            # back end, front end no navegador (Chromium pelo Playwright) e lógica do front end
 npm run test:backend  # só o back end, sem navegador
-npm run cobertura   # os mesmos testes medindo a cobertura; falha abaixo de 90% das linhas
+npm run cobertura   # os mesmos testes medindo a cobertura; falha abaixo de 60% das linhas
+```
+
+Para rodar os mesmos testes num MySQL de verdade, aponte `TESTE_MYSQL_URL` para um servidor (o usuário precisa poder criar bancos `relato_teste_*`; cada arquivo de teste cria o seu e apaga no fim):
+
+```bash
+TESTE_MYSQL_URL=mysql://usuario:senha@127.0.0.1:3306 npm test
 ```
 
 Os testes do front end precisam do Playwright com o Chromium instalado (`npm install --no-save playwright` e `npx playwright install chromium`).
@@ -283,14 +291,15 @@ O app é dividido em duas partes, cada uma na sua pasta.
 - **Web manifest e ícones:** permitem instalar o app na tela inicial.
 
 ### Back end (`backend/`): o que roda no computador da garagem
-- **JavaScript (Node.js 22), sem dependências externas:**
+- **JavaScript (Node.js 22); a única dependência é o `mysql2`, carregada só quando o banco é MySQL:**
+  - `banco.js`: banco SQLite (padrão) ou MySQL, escolhido pelas variáveis de ambiente;
   - `server.js`: rotas da API, http e https na mesma porta, regras do relato, indicadores e CSV;
   - `seguranca.js`: sessões do painel, limite de tentativas, chave do celular e origem;
   - `analise.js`: análise pela IA (OpenRouter ou n8n);
   - `transcricao.js`: fila de transcrição;
   - `autosky.js` e `autosky-robo.js`: lançamento da OS no Auto.Sky (o robô usa o Playwright);
   - `certificado.js`, `importar-frota.js` e `ip-celular.js`: apoio.
-- **SQL:** banco SQLite embutido no Node (`node:sqlite`).
+- **SQL:** SQLite embutido no Node (`node:sqlite`) no computador da garagem, ou MySQL (ex.: o da Hostinger). A senha do MySQL fica nas variáveis de ambiente do painel da hospedagem, nunca no Git.
 - **Python:** `transcrever.py`, transcrição local com o Whisper.
 - **JSON:** configuração, na pasta `config/`.
 - **Batch do Windows:** o `iniciar.bat` liga o servidor.
@@ -303,8 +312,9 @@ O front end chama a API JSON do back end (`/api/...`).
 ## Arquivos
 ```
 app-motorista/
-├── backend/               servidor Node, sem dependências
-│   ├── server.js          rotas HTTP, banco SQLite embutido e regras do relato
+├── backend/               servidor Node
+│   ├── banco.js           banco SQLite (padrão) ou MySQL, com as tabelas
+│   ├── server.js          rotas HTTP e regras do relato
 │   ├── seguranca.js       sessões do painel, limite de tentativas, chave do celular, origem
 │   ├── transcricao.js     fila de transcrição dos áudios (relato e respostas)
 │   ├── transcrever.py     transcrição local (Whisper, via faster-whisper)

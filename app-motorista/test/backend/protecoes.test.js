@@ -1,5 +1,6 @@
 'use strict';
 process.env.DISABLE_AUTOSTART = '1'; // o teste liga o servidor pela função iniciar()
+require('./banco-teste'); // MySQL quando TESTE_MYSQL_URL existe; senão, SQLite
 // Proteções do servidor de ponta a ponta: chave do aparelho, tentativas de PIN, limite de relatos,
 // origem e tipo do corpo, cookie seguro no https e endereço mal codificado.
 const { test, before, after } = require('node:test');
@@ -10,7 +11,7 @@ const path = require('node:path');
 const http = require('node:http');
 const https = require('node:https');
 const crypto = require('node:crypto');
-const { DatabaseSync } = require('node:sqlite');
+const { criarBanco, configDoAmbiente } = require('../../backend/banco');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'protecoes-'));
 const { obterCertificado } = require('../../backend/certificado');
@@ -82,9 +83,10 @@ test('só o aparelho que enviou vê e completa o relato, mesmo sabendo a matríc
 
 test('relato antigo, gravado antes da chave, continua visível pela matrícula', async () => {
   assert.equal((await post('/api/relatos', relato(2), { 'X-Chave-Motorista': CHAVE })).status, 201);
-  const db = new DatabaseSync(path.join(dir, 'relatos.db'));
-  db.prepare('UPDATE relatos SET chave_hash = NULL WHERE id = ?').run(id(2));
-  db.close();
+  const db = criarBanco();
+  await db.abrir(configDoAmbiente(process.env, dir)); // o mesmo banco do servidor (SQLite ou MySQL)
+  await db.prepare('UPDATE relatos SET chave_hash = NULL WHERE id = ?').run(id(2));
+  await db.fechar();
   const r = await fetch(`${base}/api/relatos/${id(2)}/perguntas?matricula=500`, { headers: { 'X-Chave-Motorista': OUTRA } });
   assert.equal(r.status, 200);
   assert.equal((await fetch(`${base}/api/relatos/${id(2)}/perguntas?matricula=501`)).status, 404);

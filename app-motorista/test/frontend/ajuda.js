@@ -7,6 +7,8 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const crypto = require('node:crypto');
 
+require('../backend/banco-teste'); // MySQL quando TESTE_MYSQL_URL existe; senão, SQLite
+
 const FRONTEND = path.join(__dirname, '..', '..', 'frontend');
 
 function carregarPlaywright() {
