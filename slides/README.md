@@ -13,7 +13,7 @@ Apresentação do projeto **Manutenção preditiva e cadeia digital da OS**, com
   Esses arquivos permitem recriar ou alterar a apresentação.
 - **Plano de governança de IA:** [`plano-governanca-ia.md`](plano-governanca-ia.md) aplica o NIST AI RMF 1.0 (Govern, Map, Measure, Manage) e o NIST AI 600-1 ao projeto. Traz matriz RACI, 20 riscos ligados às atividades do fluxo, indicadores com critério de aceitação, controles, limites de cada agente e os portões entre as fases.
 - **Business case:** [`business-case.md`](business-case.md) traz premissas, benefícios, custos, três cenários de retorno com payback e VPL, sensibilidade e o que falta confirmar.
-- **Plano de mudança:** [`plano-mudanca/`](plano-mudanca/) traz o diagnóstico D × M × P > C de chefes de oficina, motoristas e almoxarifado, as ações por grupo, o plano de 90 dias com piloto no turno da noite e a apresentação de 3 minutos em PowerPoint.
+- **Plano de mudança:** [`plano-mudanca/`](plano-mudanca/) traz o diagnóstico D × M × P > C de chefes de oficina, motoristas e comprador (almoxarifado), as ações por grupo, o plano de 90 dias com piloto no turno da noite e a apresentação de 3 minutos em PowerPoint.
 - **Business case executivo (ROI ajustado):** [`business-case-roi/`](business-case-roi/) recalcula o retorno sobre o benefício ajustado, com as perdas das armadilhas da produtividade, três versões do ROI, TCO e critérios para parar. Traz a apresentação em PowerPoint (`business-case.pptx`), o painel financeiro interativo (`painel.html`) e o modelo em Excel (`modelo-financeiro.xlsx`).
 
 ## Roteiro
