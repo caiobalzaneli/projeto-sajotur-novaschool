@@ -262,6 +262,43 @@ O navegador do celular só libera o **microfone** em conexão segura (https). O 
 - **Cabeçalhos:** `Content-Security-Policy` só com o próprio site, `X-Frame-Options`, `nosniff` e `no-referrer`. Nada de `innerHTML` no front end.
 - **Planilha (CSV):** células que começam com `=`, `+`, `-` ou `@` são neutralizadas.
 
+## Front end e back end
+O app é dividido em duas partes, cada uma na sua pasta.
+
+### Front end (`frontend/`): o que roda no navegador do celular e do computador da oficina
+- **JavaScript puro, sem framework,** em módulos ES:
+  - `app.js`: o app do motorista (conversa, gravação do áudio, foto, fila sem sinal, perguntas da oficina);
+  - `painel.js`: o painel da oficina (relatos, análise da IA, indicadores, lançamento no Auto.Sky);
+  - `js/util.js`: a lógica sem tela, testada direto no Node;
+  - `sw.js`: o service worker, que guarda o app para abrir sem sinal.
+- **HTML:** `index.html` (app) e `painel.html` (painel).
+- **CSS:** `estilo.css` e `painel.css`.
+- **Recursos do próprio navegador:**
+  - IndexedDB: fila de relatos no celular;
+  - MediaRecorder: áudio;
+  - Canvas: reduzir a foto;
+  - síntese de voz: ler as mensagens;
+  - Fetch: falar com o servidor.
+- **Web manifest e ícones:** permitem instalar o app na tela inicial.
+
+### Back end (`backend/`): o que roda no computador da garagem
+- **JavaScript (Node.js 22), sem dependências externas:**
+  - `server.js`: rotas da API, http e https na mesma porta, regras do relato, indicadores e CSV;
+  - `seguranca.js`: sessões do painel, limite de tentativas, chave do celular e origem;
+  - `analise.js`: análise pela IA (OpenRouter ou n8n);
+  - `transcricao.js`: fila de transcrição;
+  - `autosky.js` e `autosky-robo.js`: lançamento da OS no Auto.Sky (o robô usa o Playwright);
+  - `certificado.js`, `importar-frota.js` e `ip-celular.js`: apoio.
+- **SQL:** banco SQLite embutido no Node (`node:sqlite`).
+- **Python:** `transcrever.py`, transcrição local com o Whisper.
+- **JSON:** configuração, na pasta `config/`.
+- **Batch do Windows:** o `iniciar.bat` liga o servidor.
+
+### Como os dois conversam
+O front end chama a API JSON do back end (`/api/...`).
+- **Motorista:** se identifica pela matrícula e pela chave do celular.
+- **Painel:** usa a sessão aberta com o PIN.
+
 ## Arquivos
 ```
 app-motorista/
