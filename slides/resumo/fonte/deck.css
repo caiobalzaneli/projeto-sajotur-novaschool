@@ -163,3 +163,8 @@ td.ok { text-align:center; }
 .fase-t .nome { font-family:'Space Grotesk', Arial, sans-serif; font-size:30px; font-weight:600; }
 .marcos { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:40px; }
 .marcos p { margin:0; font-size:24px; color:var(--texto-escuro); }
+.legenda-dmpc { display:grid; grid-template-columns:repeat(4, 1fr); gap:24px; margin-top:32px; }
+.legenda-dmpc .item-l { border-left:6px solid var(--acento); padding:4px 0 4px 18px; }
+.legenda-dmpc .item-l.c { border-left-color:var(--ambar-borda); }
+.legenda-dmpc p { margin:0; font-size:24px; line-height:1.35; color:var(--texto); }
+.legenda-dmpc .t { font-family:'Space Grotesk', Arial, sans-serif; font-size:26px; font-weight:600; color:var(--escuro); }
