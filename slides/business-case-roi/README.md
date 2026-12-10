@@ -4,6 +4,7 @@ Revisão do [business case](../business-case.md) feita no workshop de Business C
 
 Arquivos desta pasta:
 
+- [`business-case.pptx`](business-case.pptx): apresentação em PowerPoint, com 11 slides em 16:9, texto editável e notas do apresentador. Vai da recomendação às premissas, benefício, custos, perdas, cascata do bruto ao ajustado, três versões do ROI, cenários, critérios para parar e decisão pedida. A fonte fica em [`fonte/`](fonte/); para gerar de novo, rode na pasta `slides`: `node fonte/pptx/extrai.js business-case-roi/fonte /tmp/layout.json` e `python3 fonte/pptx/monta.py /tmp/layout.json business-case-roi/business-case.pptx`.
 - [`painel.html`](painel.html): painel financeiro interativo. Abra no navegador. As premissas mudam com controles deslizantes e com a tabela de perdas, e o gráfico de saldo acumulado muda junto.
 - [`modelo-financeiro.xlsx`](modelo-financeiro.xlsx): o mesmo modelo em Excel, com fórmulas. Edite só as células em azul; as amarelas são as premissas-chave.
 - [`gera_planilha.py`](gera_planilha.py): gera a planilha de novo (`python3 gera_planilha.py modelo-financeiro.xlsx`, com openpyxl). Os valores aparecem depois que o Excel recalcula ao abrir.

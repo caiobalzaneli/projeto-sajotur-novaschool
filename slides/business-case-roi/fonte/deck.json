@@ -1,0 +1,13 @@
+{"v":5,"createdOnFiles":{"v":1,"at":"2026-12-10T16:40:00Z"},"lists":"css","format":{"v":1,"shared":["project/deck.css"]},
+"title":"Business case · Manutenção preditiva e cadeia digital da OS",
+"order":["capa","recomendacao","premissas","beneficio","custos","perdas","cascata","tres-roi","cenarios","parar","decisao"],
+"cover":"capa",
+"sections":{
+"s1":{"description":"Recomendação e números a defender","start":"capa"},
+"s2":{"description":"Premissas, benefício, custos e perdas","start":"premissas"},
+"s3":{"description":"Retorno, cenários e critérios para parar","start":"cascata"},
+"s4":{"description":"Decisão pedida e próximos passos","start":"decisao"}},
+"faces":{
+"space-grotesk":{"family":"Space Grotesk","href":"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap"},
+"inter":{"family":"Inter","href":"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap"}},
+"designSystems":[]}
