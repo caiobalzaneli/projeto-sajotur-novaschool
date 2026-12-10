@@ -1,0 +1,9 @@
+{"v":5,"createdOnFiles":{"v":1,"at":"2026-12-10T20:00:00Z"},"lists":"css","format":{"v":1,"shared":["project/deck.css"]},
+"title":"Manutenção preditiva e cadeia digital da OS · SCQ",
+"order":["visao","situacao","complicacao","questao","resposta","decisao"],
+"cover":"visao",
+"sections":{"s1":{"description":"A história em uma página","start":"visao"},"s2":{"description":"Situação, complicação e questão","start":"situacao"},"s3":{"description":"Resposta e decisão","start":"resposta"}},
+"faces":{
+"space-grotesk":{"family":"Space Grotesk","href":"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap"},
+"inter":{"family":"Inter","href":"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap"}},
+"designSystems":[]}
