@@ -12,7 +12,7 @@ Feito no workshop de gestão da mudança com a fórmula **D × M × P > C**. Pat
 |---|---|---|---|---|---|---|---|---|---|---|
 | Chefe de oficina | 4 | 3 | 3 | 4 | M e P | "A OS chega pronta no mesmo dia, você só confere e aprova" | Escreve com a TI a regra de aceitar, corrigir ou recusar a IA; por escrito, a IA sugere e o chefe decide [RH] | Sim, se a regra de culpa ficar por escrito | Sim | Gerente de manutenção, semana 1 |
 | Motoristas | 2 | 2 | 3 | 3 | D e M | "Um áudio, sem papel, e o carro volta consertado" | Caso real de defeito que voltou e demonstração de 5 min; áudio não serve para punição [jurídico e RH, LGPD]; até 5 perguntas; regra de dados móveis [a confirmar] | Falta definir quem explica o que foi feito no carro | Sim: voz ou texto, papel vale na transição | Chefe de tráfego, no DDS, com motoristas referência |
-| Almoxarifado | 3 | 2 | 1 | 5 | P | Menos telefone na peça de rotina [confirmar com o setor] | O setor desenha o cotador (peças, fornecedores, limite); verdade sobre o emprego: "ainda não decidido, vocês sabem até o dia 60" [RH e sindicato] | Não, até sair a decisão sobre o emprego | Sim, se participar do desenho | Gerente de manutenção com o RH, antes de anunciar o cotador |
+| Comprador (almoxarifado) | 3 | 2 | 1 | 3 | P | "Sai do telefone da peça de rotina e passa a escolher fornecedores e comandar o cotador" | Desenha o cotador (peças, fornecedores, limite); anúncio cedo do novo papel: sem perda de emprego, realocado para buscar novos fornecedores e gerir a IA, com capacitação [formalizar com o RH] | Sim: emprego garantido e pode bloquear a cotação da IA | Sim, se participar do desenho | Gerente de manutenção com o RH, dia 10, antes de anunciar o cotador |
 
 **Risco:** os auxiliares de manutenção, que hoje digitam cerca de 10,8 mil OS por ano. Precisam de uma conversa antes do piloto; o novo papel exige validação do RH.
 
@@ -22,7 +22,7 @@ Menos carros e o turno em que o motorista menos encontra a oficina. O turno tem 
 
 | Fase | Ação | Responsável | Prazo |
 |---|---|---|---|
-| Preparar | Conversa com almoxarifado e auxiliares | Gerente de manutenção e RH | Dia 10 |
+| Preparar | Anúncio do novo papel do comprador e conversa com os auxiliares | Gerente de manutenção e RH | Dia 10 |
 | Preparar | Regra de discordar da IA e de responsabilidade, com o chefe da noite | Chefes, TI e RH | Dia 20 |
 | Preparar | Uso do áudio (LGPD) e dados móveis | Jurídico e RH | Dia 25 |
 | Preparar | Motoristas referência do turno da noite | Chefe de tráfego | Dia 25 |
@@ -30,9 +30,8 @@ Menos carros e o turno em que o motorista menos encontra a oficina. O turno tem 
 | Pilotar | Piloto: a IA sugere e o papel continua valendo | Gerente de manutenção | Dias 31 a 60 |
 | Pilotar | DDS com demonstração | Chefe de tráfego | Dia 35 |
 | Pilotar | Conversa quinzenal oficina e motoristas | Chefes de oficina | A cada 15 dias |
-| Pilotar | Desenho do cotador | Almoxarifado e TI | Dias 40 a 60 |
-| Pilotar | Decisão sobre emprego e funções no almoxarifado | Direção e RH | Dia 60 |
-| Consolidar | Comunicar a decisão e capacitar o almoxarifado | Gerente de manutenção e RH | Dia 65 |
+| Pilotar | Desenho do cotador | Comprador e TI | Dias 40 a 60 |
+| Consolidar | Capacitar o comprador em prospecção e gestão do cotador | Gerente de manutenção e RH | Dia 65 |
 | Consolidar | Ampliar para a frota, se os indicadores passarem | Gerente de manutenção | Dia 75 |
 | Consolidar | Revisão mensal das correções da IA | Chefes e TI | Dia 80 |
 | Consolidar | Pesquisa de percepção | RH | Dia 85 |
