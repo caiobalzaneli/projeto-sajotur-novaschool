@@ -127,3 +127,39 @@ td.ok { text-align:center; }
 .cadeia-curta .passo { padding:32px 12px; font-size:26px; }
 .cadeia-curta .passo.ia { background:var(--acento-claro); border-color:var(--acento); }
 .cadeia-curta .seta-h { flex:0 0 32px; height:28px; }
+
+/* Visuais do resumo */
+.comparar { display:grid; grid-template-columns:380px 1fr 64px 1fr; gap:16px 24px; align-items:center; }
+.comparar .cab { font-family:'Space Grotesk', Arial, sans-serif; font-size:26px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; margin:0; color:var(--escuro); }
+.comparar .tema { font-size:28px; color:var(--texto); margin:0; }
+.val { margin:0; border-radius:12px; padding:18px 28px; font-family:'Space Grotesk', Arial, sans-serif; font-size:36px; font-weight:600; color:var(--escuro); }
+.val.asis { background:var(--ambar); }
+.val.tobe { background:var(--acento-claro); }
+.comparar .seta-c { height:36px; }
+.termo { position:relative; width:1664px; height:200px; margin-top:48px; }
+.termo .zona { position:absolute; top:60px; height:56px; }
+.termo .zona.ruim { left:0; width:521px; background:var(--ambar); border-radius:12px 0 0 12px; }
+.termo .zona.boa { left:521px; width:1143px; background:var(--acento-claro); border-radius:0 12px 12px 0; }
+.termo .marco { position:absolute; top:40px; width:6px; height:96px; background:var(--escuro); }
+.termo .rot { position:absolute; margin:0; font-size:26px; line-height:1.3; color:var(--escuro); width:360px; }
+.termo .rot.cima { top:0; }
+.termo .rot.baixo { top:148px; }
+.termo .dentro { position:absolute; top:60px; height:56px; line-height:56px; margin:0; font-size:24px; font-weight:600; color:var(--escuro); }
+.numeros.compacto .numero { padding:24px 28px; }
+.numeros.compacto .numero b { font-size:56px; }
+.dois-fluxos { display:flex; flex-direction:column; gap:28px; }
+.fluxo-rot { font-size:24px; font-weight:600; color:var(--acento); margin:0 0 10px; letter-spacing:.06em; text-transform:uppercase; }
+.cadeia-curta .passo.dec { background:var(--ambar); border-color:var(--ambar-borda); font-weight:600; }
+.medidores { display:flex; flex-direction:column; gap:12px; margin:8px 0 20px; }
+.medidor { display:flex; align-items:center; gap:8px; }
+.medidor .letra { width:40px; flex:none; margin:0; font-family:'Space Grotesk', Arial, sans-serif; font-size:28px; font-weight:600; color:var(--escuro); }
+.q { width:52px; height:26px; border-radius:6px; background:#E3E6EA; flex:none; }
+.q.on { background:var(--acento); }
+.q.custo { background:var(--ambar-borda); }
+.linha-tempo { display:flex; gap:8px; margin-bottom:8px; }
+.fase-t { flex:1; border-radius:10px; padding:16px 20px; background:#2A3B63; }
+.fase-t.agora { background:#1F7A6B; }
+.fase-t p { margin:0; font-size:24px; color:var(--claro); }
+.fase-t .nome { font-family:'Space Grotesk', Arial, sans-serif; font-size:30px; font-weight:600; }
+.marcos { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:40px; }
+.marcos p { margin:0; font-size:24px; color:var(--texto-escuro); }
