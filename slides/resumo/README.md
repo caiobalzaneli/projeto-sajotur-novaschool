@@ -1,6 +1,6 @@
 # Resumo: a história do projeto em uma apresentação
 
-[`resumo.pptx`](resumo.pptx) junta, em 6 slides e cerca de 3 minutos, as quatro peças do projeto:
+[`resumo.pptx`](resumo.pptx) junta, em 6 slides e cerca de 2 minutos e meio, as quatro peças do projeto:
 - a [apresentação do projeto](../apresentacao.pptx);
 - o [plano de governança de IA](../plano-governanca-ia.md);
 - o [business case](../business-case-roi/);
@@ -44,9 +44,9 @@ Formalizar:
 
 | # | Slide | Tempo |
 |---|---|---|
-| 1 | As is e to be | 40 s |
-| 2 | O que já funciona | 35 s |
-| 3 | Quanto vale | 35 s |
-| 4 | Como controlamos a IA | 25 s |
-| 5 | As pessoas e o piloto | 30 s |
-| 6 | Decisão pedida | 20 s |
+| 1 | As is e to be | 30 s |
+| 2 | O que já funciona | 25 s |
+| 3 | Quanto vale | 25 s |
+| 4 | Como controlamos a IA | 20 s |
+| 5 | As pessoas e o piloto | 25 s |
+| 6 | Decisão pedida | 15 s |
