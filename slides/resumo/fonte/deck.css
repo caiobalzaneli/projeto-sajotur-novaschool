@@ -168,3 +168,7 @@ td.ok { text-align:center; }
 .legenda-dmpc .item-l.c { border-left-color:var(--ambar-borda); }
 .legenda-dmpc p { margin:0; font-size:24px; line-height:1.35; color:var(--texto); }
 .legenda-dmpc .t { font-family:'Space Grotesk', Arial, sans-serif; font-size:26px; font-weight:600; color:var(--escuro); }
+.qr-tela { display:flex; flex-direction:row; align-items:center; gap:96px; height:100%; }
+.qr-img { width:620px; height:620px; flex:none; border-radius:16px; }
+.qr-texto { display:flex; flex-direction:column; gap:28px; }
+.qr-texto .link { font-family:'Space Grotesk', Arial, sans-serif; font-size:44px; font-weight:600; color:#7FD1BF; margin:0; }

@@ -50,6 +50,8 @@ for s in d['slides']:
         sh = sl.shapes.add_shape(MSO_SHAPE.RIGHT_ARROW, px(a['x']), px(a['y']), px(a['w']), px(a['h']))
         sh.adjustments[0] = 0.4; sh.adjustments[1] = 0.75
         sh.fill.solid(); sh.fill.fore_color.rgb = cor(a['cor']); sh.line.fill.background(); sem_sombra(sh)
+    for im in s.get('imagens', []):
+        sl.shapes.add_picture(im['src'], px(im['x']), px(im['y']), px(im['w']), px(im['h']))
     for t in s['textos']:
         runs = t['runs']
         # junta espaços: tira espaço do início/fim do bloco
