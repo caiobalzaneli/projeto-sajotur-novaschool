@@ -24,7 +24,7 @@ document.querySelectorAll('x-connector').forEach(c=>{
  c.innerHTML='<svg style="position:absolute;left:0;top:0;overflow:visible" width="1" height="1"><defs><marker id="'+id+'" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L12,6 L0,12 z" fill="'+cor+'"/></marker></defs><polyline fill="none" stroke="'+cor+'" stroke-width="'+w+'" points="'+pts.map(p=>p.join(',')).join(' ')+'" '+(head?'marker-end="url(#'+id+')"':'')+'/></svg>';
 });`;
 const coleta = () => {
-  const out = { fundo:null, formas:[], textos:[], linhas:[], setas:[] };
+  const out = { fundo:null, formas:[], textos:[], linhas:[], setas:[], imagens:[] };
   const sec = document.querySelector('section');
   out.fundo = getComputedStyle(sec).backgroundColor;
   const R = e => e.getBoundingClientRect();
@@ -39,6 +39,7 @@ const coleta = () => {
   for (const el of sec.querySelectorAll('*')) {
     if (el.closest('aside') || el.tagName==='ASIDE') continue;
     const st = getComputedStyle(el), r = R(el);
+    if (el.tagName==='IMG') { out.imagens.push({x:r.x,y:r.y,w:r.width,h:r.height,src:el.getAttribute('src')}); continue; }
     if (el.tagName==='X-SHAPE') { out.setas.push({x:r.x,y:r.y,w:r.width,h:r.height,cor:st.backgroundColor}); continue; }
     if (el.tagName==='X-CONNECTOR') {
       const pl = el.querySelector('polyline'); const pts = pl.getAttribute('points').split(' ').map(p=>p.split(',').map(Number));
@@ -78,7 +79,9 @@ const coleta = () => {
   const html=fs.readFileSync(path.join(fonte,'slides',id+'.html'),'utf8');
   await p.setContent(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}${extra}</style></head><body>${html}<script>${poly}</script></body></html>`,{waitUntil:'load'});
   await p.evaluate(()=>document.fonts.ready);
-  slides.push({id, ...(await p.evaluate(coleta))});
+  const s = await p.evaluate(coleta);
+  s.imagens.forEach(i => { i.src = path.resolve(fonte, i.src); });
+  slides.push({id, ...s});
  }
  fs.writeFileSync(process.argv[3],JSON.stringify({title:deck.title,slides},null,1));
  await b.close();
