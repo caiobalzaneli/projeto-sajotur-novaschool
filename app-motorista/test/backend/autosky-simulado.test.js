@@ -1,5 +1,6 @@
 'use strict';
 process.env.DISABLE_AUTOSTART = '1'; // o teste liga o servidor pela função iniciar()
+require('./banco-teste'); // MySQL quando TESTE_MYSQL_URL existe; senão, SQLite
 // Demonstração de ponta a ponta: o robô de verdade lança a OS no Auto.Sky SIMULADO (navegador sem janela).
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');

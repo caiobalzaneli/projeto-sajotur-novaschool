@@ -9,7 +9,7 @@ const https = require('node:https');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { DatabaseSync } = require('node:sqlite');
+const { criarBanco, configDoAmbiente } = require('./banco');
 const { criarTranscricao } = require('./transcricao');
 const { criarAnalise } = require('./analise');
 const { criarAutosky } = require('./autosky');
@@ -44,73 +44,9 @@ const veiculos = (fs.existsSync(path.join(CONFIG_DIR, 'frota.json')) ? lerJson('
 const categoriaIds = new Set(categorias.map((c) => c.id));
 
 // ---------- Banco ----------
+// SQLite em data/relatos.db, ou MySQL quando há MYSQL_URL ou MYSQL_HOST (veja banco.js). Abre no iniciar().
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
-const db = new DatabaseSync(path.join(DATA_DIR, 'relatos.db'));
-db.exec(`
-  CREATE TABLE IF NOT EXISTS relatos (
-    id TEXT PRIMARY KEY,
-    matricula TEXT NOT NULL,
-    motorista TEXT,
-    veiculo TEXT NOT NULL,
-    km INTEGER,
-    local TEXT,
-    categoria TEXT NOT NULL,
-    pode_seguir INTEGER,
-    descricao TEXT,
-    audio TEXT,
-    foto TEXT,
-    sugestao_simples INTEGER NOT NULL DEFAULT 0,
-    completo INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'novo',
-    numero_os TEXT,
-    observacao TEXT,
-    criado_em TEXT NOT NULL,
-    recebido_em TEXT NOT NULL,
-    os_aberta_em TEXT,
-    atualizado_em TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS idx_relatos_matricula ON relatos (matricula);
-  CREATE INDEX IF NOT EXISTS idx_relatos_recebido ON relatos (recebido_em);
-`);
-// Colunas da transcrição (acrescentadas em bancos criados antes dela).
-const colunas = new Set(db.prepare('PRAGMA table_info(relatos)').all().map((c) => c.name));
-if (!colunas.has('transcricao')) db.exec('ALTER TABLE relatos ADD COLUMN transcricao TEXT');
-if (!colunas.has('transcricao_status')) db.exec('ALTER TABLE relatos ADD COLUMN transcricao_status TEXT');
-// Análise pela IA: resultado (JSON), situação (pendente | perguntas | completa | erro) e tentativas.
-if (!colunas.has('analise')) db.exec('ALTER TABLE relatos ADD COLUMN analise TEXT');
-if (!colunas.has('analise_status')) db.exec('ALTER TABLE relatos ADD COLUMN analise_status TEXT');
-if (!colunas.has('analise_em')) db.exec('ALTER TABLE relatos ADD COLUMN analise_em TEXT');
-if (!colunas.has('analise_erro')) db.exec('ALTER TABLE relatos ADD COLUMN analise_erro TEXT');
-if (!colunas.has('analise_tentativas')) db.exec('ALTER TABLE relatos ADD COLUMN analise_tentativas INTEGER NOT NULL DEFAULT 0');
-// Campos que a IA preencheu a partir do áudio ou do texto do motorista (JSON: veiculo, categoria, pode_seguir).
-if (!colunas.has('preenchido_ia')) db.exec('ALTER TABLE relatos ADD COLUMN preenchido_ia TEXT');
-// Hash da chave do aparelho que enviou o relato. Relatos antigos (sem chave) seguem só pela matrícula.
-if (!colunas.has('chave_hash')) db.exec('ALTER TABLE relatos ADD COLUMN chave_hash TEXT');
-// Rodadas de perguntas da IA ao motorista e as respostas dele (texto e/ou áudio).
-db.exec(`
-  CREATE TABLE IF NOT EXISTS rodadas (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    relato_id TEXT NOT NULL,
-    numero INTEGER NOT NULL,
-    perguntas TEXT NOT NULL,
-    criado_em TEXT NOT NULL,
-    respostas TEXT,
-    audio TEXT,
-    transcricao TEXT,
-    transcricao_status TEXT,
-    respondido_em TEXT,
-    UNIQUE (relato_id, numero)
-  );
-  CREATE TABLE IF NOT EXISTS respostas_audio (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    rodada_id INTEGER NOT NULL,
-    indice INTEGER NOT NULL,
-    audio TEXT NOT NULL,
-    transcricao TEXT,
-    transcricao_status TEXT,
-    UNIQUE (rodada_id, indice)
-  );
-`);
+const db = criarBanco();
 
 const STATUS = ['novo', 'em_analise', 'os_aberta', 'descartado'];
 
@@ -249,9 +185,9 @@ function estaCompleto(r) {
   return r.veiculo && r.categoria && (r.descricao || audioUtil) && r.pode_seguir !== null ? 1 : 0;
 }
 
-function recalcularCompleto(id) {
-  const r = db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
-  if (r) db.prepare('UPDATE relatos SET completo = ? WHERE id = ?').run(estaCompleto(r), id);
+async function recalcularCompleto(id) {
+  const r = await db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
+  if (r) await db.prepare('UPDATE relatos SET completo = ? WHERE id = ?').run(estaCompleto(r), id);
 }
 
 let analise = null;
@@ -259,20 +195,20 @@ const transcricao = criarTranscricao({
   db,
   mediaDir: MEDIA_DIR,
   // Áudio transcrito: atualiza a completude e segue para a análise da IA.
-  aoTranscrever(tipo, id) {
+  async aoTranscrever(tipo, id) {
     if (tipo === 'relato') {
-      recalcularCompleto(id);
+      await recalcularCompleto(id);
       analise.retomar(id);
     } else {
       const rodada = tipo === 'resposta_pergunta'
-        ? db.prepare('SELECT r.relato_id FROM respostas_audio a JOIN rodadas r ON r.id = a.rodada_id WHERE a.id = ?').get(id)
-        : db.prepare('SELECT relato_id FROM rodadas WHERE id = ?').get(id);
+        ? await db.prepare('SELECT r.relato_id FROM respostas_audio a JOIN rodadas r ON r.id = a.rodada_id WHERE a.id = ?').get(id)
+        : await db.prepare('SELECT relato_id FROM rodadas WHERE id = ?').get(id);
       if (rodada) analise.retomar(rodada.relato_id);
     }
   },
   // Transcrição parou: a análise não espera mais pelo texto dos áudios.
   aoMudarSituacao(nova) {
-    if (nova === 'indisponivel' || nova === 'desligada') analise.revisar();
+    if (nova === 'indisponivel' || nova === 'desligada') analise.revisar().catch((e) => console.error(e));
   },
 });
 // Acha o carro na frota mesmo sem os zeros à esquerda ("94" -> "094"). Sem lista da frota, aceita o que veio.
@@ -287,8 +223,8 @@ function acharVeiculo(dito) {
 
 // Atualiza carro, tipo de defeito e "pode rodar" e recalcula o que depende deles.
 // `origem` = 'ia' (tirado do relato pela IA) ou 'motorista' (o motorista escolheu ou corrigiu no app).
-function definirDados(id, novos, origem) {
-  const r = db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
+async function definirDados(id, novos, origem) {
+  const r = await db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
   if (!r) return null;
   let ia = [];
   try { ia = JSON.parse(r.preenchido_ia || '[]'); } catch { ia = []; }
@@ -302,7 +238,7 @@ function definirDados(id, novos, origem) {
     if (origem === 'ia') ia.push(k);
   }
   const atual = { ...r, ...campos };
-  db.prepare(`UPDATE relatos SET veiculo = ?, categoria = ?, pode_seguir = ?, preenchido_ia = ?, sugestao_simples = ?,
+  await db.prepare(`UPDATE relatos SET veiculo = ?, categoria = ?, pode_seguir = ?, preenchido_ia = ?, sugestao_simples = ?,
     completo = ?, atualizado_em = ? WHERE id = ?`).run(atual.veiculo, atual.categoria, atual.pode_seguir,
     ia.length ? JSON.stringify(ia) : null, sugereSimples(atual.categoria, atual.pode_seguir), estaCompleto(atual),
     new Date().toISOString(), id);
@@ -312,11 +248,11 @@ function definirDados(id, novos, origem) {
 analise = criarAnalise({
   db, categorias, veiculos, transcricao,
   // A IA leu o relato: preenche só o que o motorista ainda não informou.
-  aoAnalisar(id, resultado) {
-    const r = db.prepare('SELECT veiculo, categoria, pode_seguir FROM relatos WHERE id = ?').get(id);
+  async aoAnalisar(id, resultado) {
+    const r = await db.prepare('SELECT veiculo, categoria, pode_seguir FROM relatos WHERE id = ?').get(id);
     if (!r) return;
     const d = resultado.dados_relato || {};
-    definirDados(id, {
+    await definirDados(id, {
       veiculo: r.veiculo ? null : acharVeiculo(d.carro),
       categoria: r.categoria ? null : resultado.categoria_sugerida,
       pode_seguir: r.pode_seguir !== null ? null : d.pode_seguir === 'sim' ? 1 : d.pode_seguir === 'nao' ? 0 : null,
@@ -332,11 +268,12 @@ const autosky = criarAutosky({
   perfilDir: path.resolve(process.env.AUTOSKY_PERFIL || path.join(RAIZ, 'autosky-perfil')),
 });
 
-function receberRelato(corpo, { chave, ip }) {
+async function receberRelato(corpo, { chave, ip }) {
   const id = String(corpo.id || '');
   if (!UUID.test(id)) throw Object.assign(new Error('Identificador do relato inválido'), { status: 400 });
 
-  const existente = db.prepare('SELECT id, status, sugestao_simples FROM relatos WHERE id = ?').get(id);
+  const buscarExistente = () => db.prepare('SELECT id, status, sugestao_simples FROM relatos WHERE id = ?').get(id);
+  const existente = await buscarExistente();
   if (existente) return { ...existente, repetido: true }; // reenvio após falta de sinal
 
   const chaveHash = seguranca.hashChave(chave);
@@ -383,23 +320,30 @@ function receberRelato(corpo, { chave, ip }) {
   r.sugestao_simples = sugereSimples(categoria, podeSeguir);
   r.completo = estaCompleto(r);
 
-  db.prepare(
-    `INSERT INTO relatos (id, matricula, motorista, veiculo, km, local, categoria, pode_seguir, descricao, audio, foto,
-      sugestao_simples, completo, status, criado_em, recebido_em, atualizado_em, chave_hash)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'novo', ?, ?, ?, ?)`
-  ).run(r.id, r.matricula, r.motorista, r.veiculo, r.km, r.local, r.categoria, r.pode_seguir, r.descricao, r.audio, r.foto,
-    r.sugestao_simples, r.completo, criadoEm, agora, agora, chaveHash);
+  try {
+    await db.prepare(
+      `INSERT INTO relatos (id, matricula, motorista, veiculo, km, \`local\`, categoria, pode_seguir, descricao, audio, foto,
+        sugestao_simples, completo, status, criado_em, recebido_em, atualizado_em, chave_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'novo', ?, ?, ?, ?)`
+    ).run(r.id, r.matricula, r.motorista, r.veiculo, r.km, r.local, r.categoria, r.pode_seguir, r.descricao, r.audio, r.foto,
+      r.sugestao_simples, r.completo, criadoEm, agora, agora, chaveHash);
+  } catch (e) {
+    // O mesmo relato chegou duas vezes ao mesmo tempo (reenvio após falta de sinal): vale o primeiro.
+    const repetido = await buscarExistente();
+    if (repetido) return { ...repetido, repetido: true };
+    throw e;
+  }
   limiteRelatos.registrar(ip);
-  if (audio) transcricao.enfileirar(id);
-  analise.pedir(id); // espera a transcrição do áudio, se houver
+  if (audio) await transcricao.enfileirar(id);
+  await analise.pedir(id); // espera a transcrição do áudio, se houver
 
   return { id, status: 'novo', sugestao_simples: r.sugestao_simples, repetido: false };
 }
 
 // ---------- Perguntas da IA ao motorista ----------
 // O relato só abre para o celular que o enviou (chave do aparelho) e com a matrícula certa.
-function relatoDoMotorista(id, matricula, chave) {
-  const r = db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
+async function relatoDoMotorista(id, matricula, chave) {
+  const r = await db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
   const dono = r && matricula && r.matricula === matricula && (!r.chave_hash || seguranca.chaveConfere(chave, r.chave_hash));
   if (!dono) throw falha(404, 'Relato não encontrado');
   return r;
@@ -410,8 +354,8 @@ function rodadaAberta(relatoId) {
 }
 
 // O que o app do motorista mostra depois de enviar o relato.
-function situacaoPerguntas(r) {
-  const aberta = r.analise_status === 'perguntas' ? rodadaAberta(r.id) : null;
+async function situacaoPerguntas(r) {
+  const aberta = r.analise_status === 'perguntas' ? await rodadaAberta(r.id) : null;
   let situacao = 'sem_analise';
   if (aberta) situacao = 'perguntas';
   else if (r.analise_status === 'completa') situacao = 'completa';
@@ -440,9 +384,9 @@ function situacaoPerguntas(r) {
   };
 }
 
-function receberRespostas(r, corpo) {
+async function receberRespostas(r, corpo) {
   const numero = Number(corpo.numero);
-  const rodada = db.prepare('SELECT * FROM rodadas WHERE relato_id = ? AND numero = ?').get(r.id, numero);
+  const rodada = await db.prepare('SELECT * FROM rodadas WHERE relato_id = ? AND numero = ?').get(r.id, numero);
   if (!rodada) throw Object.assign(new Error('Pergunta não encontrada'), { status: 404 });
   if (rodada.respondido_em) return { repetido: true }; // reenvio
   const perguntas = JSON.parse(rodada.perguntas);
@@ -454,11 +398,11 @@ function receberRespostas(r, corpo) {
     const respostas = perguntas.map((_, i) => texto(lista[i], 500) || '');
     const audio = salvarMidia(r.id, `resposta${numero}`, corpo.audio, AUDIO_EXT);
     if (!audio && !respostas.some(Boolean)) throw Object.assign(new Error('Responda pelo menos uma pergunta ou grave um áudio'), { status: 400 });
-    db.prepare('UPDATE rodadas SET respostas = ?, audio = ?, respondido_em = ? WHERE id = ?')
+    await db.prepare('UPDATE rodadas SET respostas = ?, audio = ?, respondido_em = ? WHERE id = ?')
       .run(JSON.stringify(respostas), audio, new Date().toISOString(), rodada.id);
-    db.prepare('UPDATE relatos SET atualizado_em = ? WHERE id = ?').run(new Date().toISOString(), r.id);
-    if (audio) transcricao.enfileirar(rodada.id, 'resposta');
-    analise.pedir(r.id);
+    await db.prepare('UPDATE relatos SET atualizado_em = ? WHERE id = ?').run(new Date().toISOString(), r.id);
+    if (audio) await transcricao.enfileirar(rodada.id, 'resposta');
+    await analise.pedir(r.id);
     return { repetido: false };
   }
 
@@ -470,33 +414,33 @@ function receberRespostas(r, corpo) {
   const faltando = itens.findIndex((x) => !x.texto && !x.temAudio);
   if (faltando >= 0) throw Object.assign(new Error(`Responda a pergunta ${faltando + 1}: escreva, toque em "Não sei" ou grave a resposta`), { status: 400 });
   const audios = itens.map((x, i) => (x.temAudio ? salvarMidia(r.id, `resposta${numero}-${i + 1}`, lista[i].audio, AUDIO_EXT) : null));
-  db.prepare('UPDATE rodadas SET respostas = ?, respondido_em = ? WHERE id = ?')
+  await db.prepare('UPDATE rodadas SET respostas = ?, respondido_em = ? WHERE id = ?')
     .run(JSON.stringify(itens.map((x) => x.texto)), new Date().toISOString(), rodada.id);
   const inserir = db.prepare('INSERT INTO respostas_audio (rodada_id, indice, audio) VALUES (?, ?, ?)');
-  audios.forEach((audio, i) => {
-    if (!audio) return;
-    const { lastInsertRowid } = inserir.run(rodada.id, i, audio);
-    transcricao.enfileirar(Number(lastInsertRowid), 'resposta_pergunta');
-  });
-  db.prepare('UPDATE relatos SET atualizado_em = ? WHERE id = ?').run(new Date().toISOString(), r.id);
-  analise.pedir(r.id); // espera a transcrição do áudio da resposta, se houver
+  for (const [i, audio] of audios.entries()) {
+    if (!audio) continue;
+    const { lastInsertRowid } = await inserir.run(rodada.id, i, audio);
+    await transcricao.enfileirar(Number(lastInsertRowid), 'resposta_pergunta');
+  }
+  await db.prepare('UPDATE relatos SET atualizado_em = ? WHERE id = ?').run(new Date().toISOString(), r.id);
+  await analise.pedir(r.id); // espera a transcrição do áudio da resposta, se houver
   return { repetido: false };
 }
 
 // Relato como o painel vê: com a análise da IA e as perguntas e respostas.
 const audiosDaRodada = db.prepare('SELECT indice, audio, transcricao, transcricao_status FROM respostas_audio WHERE rodada_id = ? ORDER BY indice');
-function relatoParaPainel(r) {
-  const rodadas = db.prepare('SELECT * FROM rodadas WHERE relato_id = ? ORDER BY numero').all(r.id).map((x) => ({
+async function relatoParaPainel(r) {
+  const rodadas = await Promise.all((await db.prepare('SELECT * FROM rodadas WHERE relato_id = ? ORDER BY numero').all(r.id)).map(async (x) => ({
     numero: x.numero,
     perguntas: JSON.parse(x.perguntas),
     respostas: x.respostas ? JSON.parse(x.respostas) : null,
-    audios: audiosDaRodada.all(x.id),
+    audios: await audiosDaRodada.all(x.id),
     audio: x.audio,
     transcricao: x.transcricao,
     transcricao_status: x.transcricao_status,
     criado_em: x.criado_em,
     respondido_em: x.respondido_em,
-  }));
+  })));
   let resultado = null;
   try { resultado = r.analise ? JSON.parse(r.analise) : null; } catch { resultado = null; }
   let prints = [];
@@ -518,8 +462,8 @@ function relatoParaPainel(r) {
   return { ...r, os_lancamento: undefined, os_lancamento_prints: undefined, preenchido_ia: preenchidoIA, analise: resultado, rodadas, lancamento };
 }
 
-function atualizarRelato(id, corpo) {
-  const atual = db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
+async function atualizarRelato(id, corpo) {
+  const atual = await db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
   if (!atual) throw Object.assign(new Error('Relato não encontrado'), { status: 404 });
 
   const status = corpo.status === undefined ? atual.status : String(corpo.status);
@@ -530,7 +474,7 @@ function atualizarRelato(id, corpo) {
 
   const agora = new Date().toISOString();
   const osAbertaEm = status === 'os_aberta' ? atual.os_aberta_em || agora : atual.os_aberta_em;
-  db.prepare('UPDATE relatos SET status = ?, numero_os = ?, observacao = ?, os_aberta_em = ?, atualizado_em = ? WHERE id = ?')
+  await db.prepare('UPDATE relatos SET status = ?, numero_os = ?, observacao = ?, os_aberta_em = ?, atualizado_em = ? WHERE id = ?')
     .run(status, numeroOS, observacao, osAbertaEm, agora, id);
   return db.prepare('SELECT * FROM relatos WHERE id = ?').get(id);
 }
@@ -542,8 +486,8 @@ function mediana(valores) {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
 }
 
-function indicadores() {
-  const linhas = db.prepare(
+async function indicadores() {
+  const linhas = await db.prepare(
     'SELECT categoria, completo, status, sugestao_simples, criado_em, os_aberta_em, transcricao_status, analise, analise_status FROM relatos'
   ).all();
   const tempos = linhas
@@ -566,7 +510,7 @@ function indicadores() {
     aguardandoMotorista: linhas.filter((l) => l.analise_status === 'perguntas').length,
     prontosParaOS: linhas.filter((l) => l.analise_status === 'completa').length,
     divergencias: linhas.filter((l) => l.analise && JSON.parse(l.analise).coerente === false).length,
-    autosky: autosky.info(),
+    autosky: await autosky.info(),
   };
 }
 
@@ -577,19 +521,21 @@ function celulaCsv(valor) {
   return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }
 
-function exportarCsv() {
+async function exportarCsv() {
   const nomes = Object.fromEntries(categorias.map((c) => [c.id, c.nome]));
-  const linhas = db.prepare('SELECT * FROM relatos ORDER BY recebido_em').all();
+  const linhas = await db.prepare('SELECT * FROM relatos ORDER BY recebido_em').all();
   const cab = ['id', 'relato_em', 'recebido_em', 'matricula', 'motorista', 'carro', 'km', 'local', 'tipo_defeito', 'pode_seguir',
     'descricao', 'transcricao_audio', 'tem_audio', 'tem_foto', 'sugestao_defeito_simples', 'completo', 'status', 'numero_os', 'os_aberta_em', 'observacao',
     'ia_situacao', 'ia_coerente', 'ia_tipo_sugerido', 'ia_risco', 'ia_resumo_os', 'ia_pendencias', 'perguntas_e_respostas'];
   const rodadasDe = db.prepare('SELECT * FROM rodadas WHERE relato_id = ? ORDER BY numero');
-  const corpo = linhas.map((r) => {
+  const corpo = await Promise.all(linhas.map(async (r) => {
     let a = null;
     try { a = r.analise ? JSON.parse(r.analise) : null; } catch { a = null; }
-    const conversa = rodadasDe.all(r.id).flatMap((x) => {
+    const rodadas = await rodadasDe.all(r.id);
+    const audiosPorRodada = await Promise.all(rodadas.map((x) => audiosDaRodada.all(x.id)));
+    const conversa = rodadas.flatMap((x, n) => {
       const respostas = x.respostas ? JSON.parse(x.respostas) : [];
-      const falas = Object.fromEntries(audiosDaRodada.all(x.id).map((a) => [a.indice, a.transcricao_status === 'ok' ? a.transcricao || '(sem fala)' : '(áudio sem transcrição)']));
+      const falas = Object.fromEntries(audiosPorRodada[n].map((a) => [a.indice, a.transcricao_status === 'ok' ? a.transcricao || '(sem fala)' : '(áudio sem transcrição)']));
       const itens = JSON.parse(x.perguntas).map((p, i) => {
         const partes = [respostas[i], falas[i] !== undefined ? `falou: ${falas[i]}` : null].filter(Boolean);
         return `P: ${p.pergunta} R: ${partes.join(' / ') || (x.respondido_em ? '—' : '(sem resposta)')}`;
@@ -604,7 +550,7 @@ function exportarCsv() {
     r.analise_status, a ? (a.coerente ? 'sim' : 'não') : '', a?.categoria_sugerida ? nomes[a.categoria_sugerida] || a.categoria_sugerida : '',
     a?.risco, a?.resumo_os, a?.pendencias?.join(' | '), conversa,
   ].map(celulaCsv).join(';');
-  });
+  }));
   return '﻿' + [cab.join(';'), ...corpo].join('\r\n') + '\r\n';
 }
 
@@ -655,7 +601,7 @@ async function rotear(req, res) {
   }
 
   if (rota === '/api/relatos' && metodo === 'POST') {
-    const resultado = receberRelato(await lerCorpo(req), { chave: chaveDoPedido(req), ip: ipDoPedido(req) });
+    const resultado = await receberRelato(await lerCorpo(req), { chave: chaveDoPedido(req), ip: ipDoPedido(req) });
     return enviarJson(res, resultado.repetido ? 200 : 201, resultado);
   }
 
@@ -664,14 +610,14 @@ async function rotear(req, res) {
     const matricula = texto(url.searchParams.get('matricula'), 20);
     if (!matricula) return erro(res, 400, 'Informe a matrícula');
     // Só os relatos deste celular (mais os antigos, de antes da chave do aparelho).
-    const lista = db.prepare(
+    const lista = await db.prepare(
       `SELECT id, veiculo, categoria, status, numero_os, criado_em, analise_status FROM relatos
        WHERE matricula = ? AND (chave_hash IS NULL OR chave_hash = ?) ORDER BY criado_em DESC LIMIT 20`
     ).all(matricula, seguranca.hashChave(chaveDoPedido(req)) || '');
-    return enviarJson(res, 200, lista.map(({ analise_status, ...r }) => ({
+    return enviarJson(res, 200, await Promise.all(lista.map(async ({ analise_status, ...r }) => ({
       ...r,
-      perguntasPendentes: analise_status === 'perguntas' && Boolean(rodadaAberta(r.id)),
-    })));
+      perguntasPendentes: analise_status === 'perguntas' && Boolean(await rodadaAberta(r.id)),
+    }))));
   }
 
   // Perguntas da IA para o motorista completar o relato.
@@ -680,23 +626,24 @@ async function rotear(req, res) {
     // O motorista confirma, corrige ou completa carro, tipo de defeito e "pode rodar".
     if (mp[2] === 'dados' && metodo === 'POST') {
       const corpo = await lerCorpo(req);
-      const r = relatoDoMotorista(mp[1], texto(corpo.matricula, 20), chaveDoPedido(req));
+      const r = await relatoDoMotorista(mp[1], texto(corpo.matricula, 20), chaveDoPedido(req));
       const veiculo = (texto(corpo.veiculo, 20) || '').toUpperCase();
       const categoria = texto(corpo.categoria, 40);
       if (categoria && !categoriaIds.has(categoria)) return erro(res, 400, 'Tipo de defeito inválido');
       const podeSeguir = corpo.podeSeguir === true ? 1 : corpo.podeSeguir === false ? 0 : null;
-      const atual = definirDados(r.id, { veiculo, categoria, pode_seguir: podeSeguir }, 'motorista');
-      return enviarJson(res, 200, situacaoPerguntas(atual));
+      const atual = await definirDados(r.id, { veiculo, categoria, pode_seguir: podeSeguir }, 'motorista');
+      return enviarJson(res, 200, await situacaoPerguntas(atual));
     }
     if (mp[2] === 'perguntas' && metodo === 'GET') {
-      const r = relatoDoMotorista(mp[1], texto(url.searchParams.get('matricula'), 20), chaveDoPedido(req));
-      return enviarJson(res, 200, situacaoPerguntas(r));
+      const r = await relatoDoMotorista(mp[1], texto(url.searchParams.get('matricula'), 20), chaveDoPedido(req));
+      return enviarJson(res, 200, await situacaoPerguntas(r));
     }
     if (mp[2] === 'respostas' && metodo === 'POST') {
       const corpo = await lerCorpo(req);
-      const r = relatoDoMotorista(mp[1], texto(corpo.matricula, 20), chaveDoPedido(req));
-      const resultado = receberRespostas(r, corpo);
-      return enviarJson(res, resultado.repetido ? 200 : 201, { ...resultado, ...situacaoPerguntas(db.prepare('SELECT * FROM relatos WHERE id = ?').get(r.id)) });
+      const r = await relatoDoMotorista(mp[1], texto(corpo.matricula, 20), chaveDoPedido(req));
+      const resultado = await receberRespostas(r, corpo);
+      const atual = await db.prepare('SELECT * FROM relatos WHERE id = ?').get(r.id);
+      return enviarJson(res, resultado.repetido ? 200 : 201, { ...resultado, ...(await situacaoPerguntas(atual)) });
     }
   }
 
@@ -728,23 +675,23 @@ async function rotear(req, res) {
     if (rota === '/api/painel/relatos' && metodo === 'GET') {
       const status = url.searchParams.get('status');
       const lista = status && STATUS.includes(status)
-        ? db.prepare('SELECT * FROM relatos WHERE status = ? ORDER BY recebido_em DESC LIMIT 500').all(status)
-        : db.prepare('SELECT * FROM relatos ORDER BY recebido_em DESC LIMIT 500').all();
-      return enviarJson(res, 200, lista.map(relatoParaPainel));
+        ? await db.prepare('SELECT * FROM relatos WHERE status = ? ORDER BY recebido_em DESC LIMIT 500').all(status)
+        : await db.prepare('SELECT * FROM relatos ORDER BY recebido_em DESC LIMIT 500').all();
+      return enviarJson(res, 200, await Promise.all(lista.map(relatoParaPainel)));
     }
 
     const m = rota.match(/^\/api\/painel\/relatos\/([0-9a-f-]{36})$/i);
     if (m && metodo === 'PATCH') {
-      return enviarJson(res, 200, atualizarRelato(m[1], await lerCorpo(req)));
+      return enviarJson(res, 200, await atualizarRelato(m[1], await lerCorpo(req)));
     }
 
     // Pede a análise da IA de novo (por exemplo, depois de colocar a chave da API).
     const ma = rota.match(/^\/api\/painel\/relatos\/([0-9a-f-]{36})\/analisar$/i);
     if (ma && metodo === 'POST') {
-      if (!db.prepare('SELECT id FROM relatos WHERE id = ?').get(ma[1])) return erro(res, 404, 'Relato não encontrado');
+      if (!(await db.prepare('SELECT id FROM relatos WHERE id = ?').get(ma[1]))) return erro(res, 404, 'Relato não encontrado');
       if (analise.situacao() === 'desligada') return erro(res, 503, 'Análise pela IA desligada: coloque a chave do OpenRouter no iniciar.bat');
-      db.prepare('UPDATE relatos SET analise_tentativas = 0 WHERE id = ?').run(ma[1]);
-      analise.pedir(ma[1]);
+      await db.prepare('UPDATE relatos SET analise_tentativas = 0 WHERE id = ?').run(ma[1]);
+      await analise.pedir(ma[1]);
       return enviarJson(res, 202, { ok: true });
     }
 
@@ -752,21 +699,22 @@ async function rotear(req, res) {
     const mo = rota.match(/^\/api\/painel\/relatos\/([0-9a-f-]{36})\/autosky(?:\/(confirmar|cancelar))?$/i);
     if (mo && metodo === 'POST') {
       const corpo = await lerCorpo(req);
-      if (!mo[2]) return enviarJson(res, 202, autosky.aprovar(mo[1], corpo));
-      if (mo[2] === 'confirmar') return enviarJson(res, 200, autosky.confirmar(mo[1], corpo.numero));
-      return enviarJson(res, 200, autosky.cancelar(mo[1]));
+      if (!mo[2]) return enviarJson(res, 202, await autosky.aprovar(mo[1], corpo));
+      if (mo[2] === 'confirmar') return enviarJson(res, 200, await autosky.confirmar(mo[1], corpo.numero));
+      return enviarJson(res, 200, await autosky.cancelar(mo[1]));
     }
     if (rota === '/api/painel/autosky/abrir' && metodo === 'POST') return enviarJson(res, 200, await autosky.abrirJanela());
 
-    if (rota === '/api/painel/indicadores' && metodo === 'GET') return enviarJson(res, 200, indicadores());
+    if (rota === '/api/painel/indicadores' && metodo === 'GET') return enviarJson(res, 200, await indicadores());
 
     if (rota === '/api/painel/relatos.csv' && metodo === 'GET') {
+      const csv = await exportarCsv(); // antes do cabeçalho: se der erro, a resposta ainda pode ser o erro
       res.writeHead(200, {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="relatos-${new Date().toISOString().slice(0, 10)}.csv"`,
         'Cache-Control': 'no-store',
       });
-      return res.end(exportarCsv());
+      return res.end(csv);
     }
 
     if (rota.startsWith('/midia/') && metodo === 'GET') {
@@ -817,7 +765,7 @@ function carregarCertificado() {
   return { ...obterCertificado(path.join(RAIZ, 'certificado')), proprio: false };
 }
 
-function iniciar(porta = PORT) {
+async function iniciar(porta = PORT) {
   const servidorHttp = http.createServer(tratar);
   let servidorHttps = null;
   let certificado = null;
@@ -842,13 +790,14 @@ function iniciar(porta = PORT) {
     });
   });
   servidor.certificado = certificado;
-  transcricao.iniciar();
+  await db.abrir(configDoAmbiente(process.env, DATA_DIR));
+  await transcricao.iniciar();
   analise.iniciar();
-  autosky.iniciar();
+  await autosky.iniciar();
   servidor.on('close', () => {
     transcricao.parar();
     analise.parar();
-    autosky.parar();
+    Promise.resolve(autosky.parar()).finally(() => db.fechar()).catch(() => {});
   });
   return new Promise((resolve, reject) => {
     servidor.once('error', reject);

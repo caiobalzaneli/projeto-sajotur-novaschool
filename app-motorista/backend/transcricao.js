@@ -44,17 +44,23 @@ function criarTranscricao({ db, mediaDir, aoTranscrever = () => {}, aoMudarSitua
     aoMudarSituacao(nova);
   }
 
-  function proximo() {
+  // Manda o próximo áudio da fila. A chave é reservada antes de consultar o banco, para não mandar dois de uma vez.
+  async function proximo() {
     if (!pronto || ocupado || !fila.length) return;
     const chave = fila.shift();
-    const { tipo, id } = separar(chave);
-    const r = sql[tipo]?.buscar.get(id);
-    if (!r || !r.audio) return proximo();
     ocupado = chave;
+    const { tipo, id } = separar(chave);
+    const r = sql[tipo] ? await sql[tipo].buscar.get(id) : null;
+    if (!r || !r.audio) {
+      ocupado = null;
+      return proximo();
+    }
     processo.stdin.write(JSON.stringify({ id: chave, arquivo: path.join(mediaDir, r.audio) }) + '\n');
   }
 
-  function iniciar() {
+  const seguir = () => proximo().catch((e) => log(`erro ao buscar o próximo áudio: ${e.message}`));
+
+  async function iniciar() {
     if (desligada) return log('desligada (TRANSCRICAO=off). Os áudios ficam guardados sem texto.');
     processo = spawn(python, [script], {
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -81,54 +87,60 @@ function criarTranscricao({ db, mediaDir, aoTranscrever = () => {}, aoMudarSitua
     processo.stdin.on('error', () => {}); // processo encerrado no meio de uma escrita
 
     readline.createInterface({ input: processo.stdout }).on('line', (linha) => {
-      let msg;
-      try { msg = JSON.parse(linha); } catch { return; }
-      if (msg.falha) {
-        log(`indisponível: ${msg.falha}`);
-        return mudar('indisponivel');
-      }
-      if (msg.pronto) {
-        pronto = true;
-        log(`ativa (modelo ${msg.modelo}). ${fila.length} áudio(s) na fila.`);
-        mudar('ativa');
-        return proximo();
-      }
-      if (msg.id && msg.id === ocupado) {
-        const { tipo, id } = separar(msg.id);
-        if (msg.erro) {
-          sql[tipo].marcar.run('erro', null, id);
-          log(`erro no áudio ${msg.id}: ${msg.erro}`);
-        } else {
-          sql[tipo].marcar.run('ok', msg.texto || '', id);
-        }
-        ocupado = null;
-        try {
-          aoTranscrever(tipo, id, msg.erro ? { erro: msg.erro } : { texto: msg.texto || '' });
-        } catch (e) {
-          log(`erro ao tratar a transcrição de ${msg.id}: ${e.message}`);
-        }
-        proximo();
-      }
+      tratarLinha(linha).catch((e) => log(`erro ao gravar a transcrição: ${e.message}`));
     });
 
     // Áudios que chegaram enquanto a transcrição estava desligada ou indisponível,
     // e os que deram erro antes (por exemplo, por uma versão incompatível já corrigida): tenta de novo.
     for (const [tipo, tabela] of Object.entries(TABELAS)) {
-      for (const { id } of db.prepare(
+      const pendentes = await db.prepare(
         `SELECT id FROM ${tabela} WHERE audio IS NOT NULL AND (transcricao_status IS NULL OR transcricao_status IN ('pendente', 'erro'))`
-      ).all()) {
-        sql[tipo].marcar.run('pendente', null, id);
+      ).all();
+      for (const { id } of pendentes) {
+        await sql[tipo].marcar.run('pendente', null, id);
         fila.push(`${tipo}:${id}`);
       }
+    }
+    seguir();
+  }
+
+  async function tratarLinha(linha) {
+    let msg;
+    try { msg = JSON.parse(linha); } catch { return; }
+    if (msg.falha) {
+      log(`indisponível: ${msg.falha}`);
+      return mudar('indisponivel');
+    }
+    if (msg.pronto) {
+      pronto = true;
+      log(`ativa (modelo ${msg.modelo}). ${fila.length} áudio(s) na fila.`);
+      mudar('ativa');
+      return seguir();
+    }
+    if (msg.id && msg.id === ocupado) {
+      const { tipo, id } = separar(msg.id);
+      if (msg.erro) {
+        await sql[tipo].marcar.run('erro', null, id);
+        log(`erro no áudio ${msg.id}: ${msg.erro}`);
+      } else {
+        await sql[tipo].marcar.run('ok', msg.texto || '', id);
+      }
+      ocupado = null;
+      try {
+        await aoTranscrever(tipo, id, msg.erro ? { erro: msg.erro } : { texto: msg.texto || '' });
+      } catch (e) {
+        log(`erro ao tratar a transcrição de ${msg.id}: ${e.message}`);
+      }
+      seguir();
     }
   }
 
   return {
     iniciar,
-    enfileirar(id, tipo = 'relato') {
-      sql[tipo].marcar.run('pendente', null, id);
+    async enfileirar(id, tipo = 'relato') {
+      await sql[tipo].marcar.run('pendente', null, id);
       fila.push(`${tipo}:${id}`);
-      proximo();
+      seguir();
     },
     situacao: () => situacao,
     // Ainda vale esperar pelo texto do áudio? (ativa ou carregando o modelo)
