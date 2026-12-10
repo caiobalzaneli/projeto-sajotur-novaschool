@@ -18,12 +18,12 @@ Feito no workshop de gestão da mudança com a fórmula **D × M × P > C**. Pat
 
 ## 90 dias: piloto na garagem de São Paulo, turno da noite
 
-Menos carros e o turno em que o motorista menos encontra a oficina. [A confirmar: quem aprova a OS à noite.]
+Menos carros e o turno em que o motorista menos encontra a oficina. O turno tem chefe de oficina, então a OS é aprovada na mesma noite; o chefe da noite participa da regra de quando discordar da IA.
 
 | Fase | Ação | Responsável | Prazo |
 |---|---|---|---|
 | Preparar | Conversa com almoxarifado e auxiliares | Gerente de manutenção e RH | Dia 10 |
-| Preparar | Regra de discordar da IA e de responsabilidade | Chefes, TI e RH | Dia 20 |
+| Preparar | Regra de discordar da IA e de responsabilidade, com o chefe da noite | Chefes, TI e RH | Dia 20 |
 | Preparar | Uso do áudio (LGPD) e dados móveis | Jurídico e RH | Dia 25 |
 | Preparar | Motoristas referência do turno da noite | Chefe de tráfego | Dia 25 |
 | Preparar | Treinamento dos chefes no painel | TI | Dia 30 |
