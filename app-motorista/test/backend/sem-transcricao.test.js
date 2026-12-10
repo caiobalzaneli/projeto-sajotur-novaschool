@@ -1,4 +1,5 @@
 'use strict';
+process.env.DISABLE_AUTOSTART = '1'; // o teste liga o servidor pela função iniciar()
 // Sem Python instalado, o servidor continua recebendo relatos e guarda o áudio para transcrever depois.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');

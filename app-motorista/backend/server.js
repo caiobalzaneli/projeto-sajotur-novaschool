@@ -856,7 +856,9 @@ function iniciar(porta = PORT) {
   });
 }
 
-if (require.main === module) {
+// Sobe sozinho também quando outro arquivo carrega este (a Hostinger faz assim).
+// Os testes carregam o módulo com DISABLE_AUTOSTART=1 e ligam o servidor pela função iniciar().
+if (process.env.DISABLE_AUTOSTART !== '1') {
   iniciar().then((s) => {
     const porta = s.address().port;
     console.log(`Painel da oficina (neste computador): http://localhost:${porta}/painel`);

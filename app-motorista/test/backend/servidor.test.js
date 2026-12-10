@@ -1,4 +1,5 @@
 'use strict';
+process.env.DISABLE_AUTOSTART = '1'; // o teste liga o servidor pela função iniciar()
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

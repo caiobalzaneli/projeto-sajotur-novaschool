@@ -22,7 +22,7 @@ function carregarPlaywright() {
 
 async function subirServidor(env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frontend-'));
-  Object.assign(process.env, { DATA_DIR: dir, PAINEL_PIN: '4321', ANALISE: 'off', TRANSCRICAO: 'off', HTTPS: 'off', ...env });
+  Object.assign(process.env, { DISABLE_AUTOSTART: '1', DATA_DIR: dir, PAINEL_PIN: '4321', ANALISE: 'off', TRANSCRICAO: 'off', HTTPS: 'off', ...env });
   const { iniciar } = require('../../backend/server');
   const servidor = await iniciar(0);
   const base = `http://localhost:${servidor.address().port}`;

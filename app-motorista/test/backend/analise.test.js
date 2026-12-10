@@ -1,4 +1,5 @@
 'use strict';
+process.env.DISABLE_AUTOSTART = '1'; // o teste liga o servidor pela função iniciar()
 // Análise do relato pela IA, com um webhook do n8n simulado (nenhuma IA de verdade).
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
